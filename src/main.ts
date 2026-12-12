@@ -20,6 +20,8 @@ import { NetClient } from './net/client';
 import { EliasRemote } from './net/eliasRemote';
 import { EV } from './core/events';
 import { type SaveSlot, loadSave, newGameState, saveKey, serialize } from './game/state';
+import { Explorer } from './explore/sim';
+import { ExploreView } from './explore/render/view';
 
 // What the title screen asked for before reloading: "new:<slot>:<name>" or "continue:<slot>".
 const boot = sessionStorage.getItem('eh-boot') ?? '';
@@ -84,6 +86,16 @@ xr.caption = () => {
   return [l ? `${l.who}: ${l.text}` : '', choices || (step ? `Grip: ${step.label}` : '')].filter(Boolean).join('\n');
 };
 
+// Free play is the exploration game: walk, mine, catalogue, fly to space, jump between stars.
+// It starts with a free-play save, and when the campaign ends.
+let explore: ExploreView | null = null;
+function startExplore() {
+  if (explore || game.campaign) return;
+  explore = new ExploreView(r, new Explorer(game), ui, audio);
+}
+startExplore();
+game.bus.on(EV.MODE, () => setTimeout(startExplore, 0));
+
 // Title screen, unless we've just come from "New game", "Continue" or an import.
 if (boot.startsWith('new:')) {
   ui.save(false);
@@ -98,17 +110,20 @@ window.addEventListener('beforeunload', () => {
 });
 
 // Debug handle for the console (and headless tests).
-(window as unknown as { eh: unknown }).eh = { game, r, ui, audio, net, xr };
+(window as unknown as { eh: unknown }).eh = { game, r, ui, audio, net, xr, get explore() { return explore; } };
 
 let last = performance.now();
 r.gl.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
-  if (!ui.menuOpen || !game.paused) game.update(dt);
-  net.update();
-  r.peers = net.peersHere();
-  r.frame();
+  if (explore) explore.frame(dt);
+  else {
+    if (!ui.menuOpen || !game.paused) game.update(dt);
+    net.update();
+    r.peers = net.peersHere();
+    r.frame();
+  }
   audio.update();
   ui.update();
 });

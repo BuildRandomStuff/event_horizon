@@ -27,7 +27,7 @@ import { GalaxyMap } from './map';
 import { LENS, WARP } from './shaders';
 import { makePainter } from './screens';
 
-export type View = 'exterior' | 'interior' | 'surface' | 'map';
+export type View = 'exterior' | 'interior' | 'surface' | 'map' | 'explore';
 
 export interface Hover { label: string; panel: string; id: string }
 
@@ -394,6 +394,21 @@ export class Renderer {
     return undefined;
   }
 
+  /** Render a scene the renderer does not own (free play) through the same bloom, warp and tone mapping. */
+  renderExternal(scene: THREE.Scene, camera: THREE.Camera, warp: number) {
+    this.renderPass.scene = scene;
+    this.renderPass.camera = camera;
+    this.lensPass.enabled = false;
+    const wu = this.warpPass.uniforms;
+    wu.amount.value = warp;
+    wu.time.value = this.time;
+    this.warpPass.enabled = warp > 0.001;
+    this.bloom.enabled = this.gfx.bloom;
+    if (this.gfx.tier === 'low' && warp <= 0.001) { this.gl.setRenderTarget(null); this.gl.render(scene, camera); }
+    else this.composer.render();
+    this.renderPass.camera = this.camera;
+  }
+
   private render(xr: boolean, scene: THREE.Scene, jumping: boolean) {
     if (xr || this.gfx.tier === 'low' && !this.space.lenses.length && !jumping) {
       this.gl.setRenderTarget(null);
@@ -598,11 +613,15 @@ export class Renderer {
     // The rig returns to the space scene when we leave.
   }
 
+  /** Free play centres the map on its own position and range. */
+  mapCenter?: () => { ly: V3; range: number };
+
   private frameMap() {
     const g = this.game;
-    const ly = g.shipLy();
+    const over = this.mapCenter?.();
+    const ly = over?.ly ?? g.shipLy();
     this.map.build(g.galaxy, ly);
-    const range = this.jumpRange();
+    const range = over?.range ?? this.jumpRange();
     this.map.update(ly, range, this.viewport);
     this.labels = [];
     this.hover = null;

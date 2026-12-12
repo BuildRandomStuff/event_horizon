@@ -87,9 +87,8 @@ export class Game {
     if (sys.station) { this.s.loc.bodyId = sys.station.bodyId; this.s.loc.orbitAlt = sys.station.altitude; }
     remember(this.s.elias, this.s.t, 'arrival', `We left the yard at Halcyon together for the first time.`, { systemId: sys.id, systemName: sys.station?.name ?? sys.name, weight: 0.8, tags: ['halcyon', 'start'] });
     if (this.s.mode === 'freeplay') {
+      // Free play is the exploration game (src/explore); it greets the player itself.
       this.unlockFreePlay();
-      this.speak('ELIAS', `Free play, ${this.s.playerName}. Everything is unlocked: the whole Reach, every part in the shipyard, every instrument. Fuel, power and credits never run out.`);
-      this.speak('ELIAS', 'Open the Free Play menu, the star button or the H key, to go anywhere instantly, land on a world, or open any of the ship’s tools.');
       return;
     }
     const ch = CHAPTERS[0];

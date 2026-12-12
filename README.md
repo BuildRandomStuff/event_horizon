@@ -15,7 +15,7 @@ There are no weapons on the Asterion.
 ```
 npm install
 npm run dev          # play at http://localhost:5173
-npm test             # 50 tests: physics, the anomaly model, ASTRA, the full campaign, guided play and free play
+npm test             # 63 tests: physics, the anomaly model, ASTRA, the full campaign, guided play and free-play exploration
 npm run server       # optional shared-universe server on :8787
 npm start            # build the client and serve it plus multiplayer on :8787
 ```
@@ -44,9 +44,16 @@ Requires Node 20+ and a browser with WebGL2. For VR you need a WebXR browser (Qu
 
 **Campaign.** The story, guided one step at a time. There is always exactly one next thing to do, shown at the bottom of the screen; press **Space** (or click it) to do it: take a spectrum, jump to the next observatory, run the analysis, put forward an explanation. Every character talks to you in the dialogue box at the bottom. There are no windows, notices or pop-ups, and the checklist on the right shows where you are in the chapter. When the story ends, the game turns into free play.
 
-**Free play.** Everything unlocked from the start, with no objectives. The ★ Free play menu (or `H`) jumps you to any story system instantly, puts you in orbit of or on the surface of any world, refills the ship and skips time. The dock on the left opens every console: navigation, science, the shipyard, programs, installations, ELIAS and messages. Fuel, power and credits never run out unless you switch that off.
+**Free play.** An open survival-exploration game. You start on foot on a living world with your small ship, the *Wren*, parked beside you and the Asterion in orbit overhead. ELIAS talks to you over the radio.
 
-The two modes keep separate saves, so you can try free play without losing your place in the story.
+- **Explore on foot.** Walk, run and jetpack across endless streamed terrain. Every world in the galaxy can be visited. Its plants, animals, minerals, weather, day length and hazards follow from its real temperature, pressure, gravity and star.
+- **Mine and catalogue.** The Prospector mines plants, rocks and ore (hold the left button). Analysing something (hold the right button) catalogues it and pays credits. Name the species you find, and survey a whole world for a bonus. A pulse scan (`C`) marks resources nearby. Beacons, supply caches, crashed probes, shelters and strange resonance pillars hold salvage and recovered logs.
+- **Survive.** Life support drains wherever you can't breathe, and hazard protection drains in cold, heat, radiation and corrosive air. Recharge with oxygen and lithium you mine, climb into the Wren, or find a shelter. Storms roll in on stormy worlds, some animals bite, falls hurt, and if you go down you lose part of your cargo.
+- **Fly anywhere.** Board the Wren, take off and fly. Climb out of the atmosphere into space without a loading screen, and drop into any world's atmosphere to land wherever you like. In space you can cruise between worlds, mine asteroids and skim gas giants for fuel.
+- **Build up.** Refine what you mine (water into oxygen and hydrogen, heavy water into deuterium, helium-3 and deuterium into jump cells). Upgrade your suit, the Prospector and the Wren. Trade at each system's station, and dock with the Asterion to repair for free and upgrade the drive.
+- **Travel between stars.** From the galaxy map (`M`), pick a star in range and jump, using one jump cell. A field guide on screen walks you through the first loop, from your first scan to your first jump.
+
+Free play starts from the title screen, and the campaign turns into it when the story ends. The two modes keep separate saves, so you can explore without losing your place in the story.
 
 ## Controls
 
@@ -66,16 +73,21 @@ The two modes keep separate saves, so you can try free play without losing your 
 
 | Key | Action |
 |---|---|
-| Drag · scroll | Look around · zoom (every view; no pointer lock) |
-| `V`, or `1` `2` `3` `M` | Outside · inside · surface · galaxy map |
-| `WASD`, `Shift`, `Space` | Walk, run, jump (on surfaces) |
-| Click or `E` | Use the console or object in the middle of the screen |
-| `H` | Free play menu |
-| `N` `F` `G` `P` `J` `O` | Navigation, science, ship, programs, messages, settings |
-| `,` `.` `/` | Slower time · faster time · pause |
-| `F5` · `Esc` | Save · close the console or open the menu |
+| Click | Take the mouse (pointer lock). `Esc` releases it; `Esc` again opens the menu |
+| Mouse | Look, or steer the Wren |
+| `W` `A` `S` `D` · `Shift` · `Space` | Walk · run · jump (hold `Space` in the air for the jetpack) |
+| Left mouse (hold) | Mine with the Prospector; stun an animal |
+| Right mouse (hold) | Analyse and catalogue a plant, animal or mineral |
+| `C` | Pulse scan |
+| `E` | Use: read a beacon, open a cache, board or leave the Wren, land, dock |
+| `R` | Recharge life support, hazard protection, the Prospector and the Wren from your cargo |
+| `Tab` | Pack, refining, upgrades, survey log and guide |
+| `M` | Galaxy map and jumps |
+| In the Wren | `W`/`S` throttle, `Shift` boost, `A`/`D` turn, `Space`/`Q` hover up and down; climb high enough and you reach space |
+| In space | `W`/`S` throttle, `Shift` boost, `A`/`D` roll, `Space` toggles the cruise drive, left mouse mines asteroids |
+| `F5` · `Esc` | Save · menu |
 
-In VR, press either grip button to continue the campaign. Point and pull the trigger to use things; the left stick walks and the right stick turns.
+In VR, press either grip button to continue the campaign. Point and pull the trigger to use things; the left stick walks and the right stick turns. Free play is mouse and keyboard only for now: it does not support VR or touch screens.
 
 The game autosaves to `localStorage` every minute and when you leave. Settings → Game can export and import save files. Settings → Audio can read everyone's lines aloud with the browser's built-in voices.
 
@@ -111,7 +123,8 @@ src/elias         ELIAS state, memory and dialogue
 src/story         campaign chapters, the director that picks the next guided step, contracts, pacing
 src/game          Game (the simulation API everything else calls), state, travel, installations
 src/render        renderer, shaders, space/interior/surface/map views, ship and ELIAS models
-src/ui            HUD, dialogue box, panels and the free play menu
+src/explore       free play: worlds, terrain, flora and fauna, survival, mining, crafting, flight, jumps, and its renderer and HUD
+src/ui            HUD, dialogue box, panels and menus
 src/audio         procedural audio
 src/xr            WebXR controls
 src/net           multiplayer client, remote ELIAS

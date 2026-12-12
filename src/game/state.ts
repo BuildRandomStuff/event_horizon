@@ -6,6 +6,7 @@ import { ScienceDB, newScienceDB } from '../science/types';
 import type { Material } from '../ship/components';
 import { ShipState, newShipState } from '../ship/sim';
 import { StoryState, newStory } from '../story/campaign';
+import type { ExploreState } from '../explore/state';
 
 export type LocMode = 'docked' | 'orbit' | 'landed' | 'space' | 'transit' | 'jump';
 
@@ -60,6 +61,8 @@ export interface GameState {
   slot: SaveSlot;
   /** Free-play options. */
   free?: { infinite: boolean };
+  /** Free play: the survival-exploration game (on foot, in the Wren, aboard the Asterion). */
+  ex?: ExploreState;
   created: number; // real ms
   t: number; // game seconds since 2479-01-01
   clock: AnomalyClock;

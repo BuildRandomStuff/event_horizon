@@ -82,14 +82,14 @@ export function registerSettings(ui: UI, settings: Settings) {
           ['Esc', 'Menu'],
         ].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table>`;
         h += `<h4>Free play</h4><table class="tbl small">${[
-          ['Drag / scroll', 'Look around · zoom'],
-          ['V, or 1 2 3, M', 'Outside · inside · surface · galaxy map'],
-          ['WASD, Shift, Space', 'Walk, run, jump (surface)'],
-          ['Click or E', 'Use the console or object in the middle of the screen'],
-          ['H', 'Free play menu: go anywhere, land, refill'],
-          ['N F G P J O', 'Navigation, science, ship, programs, comms, settings'],
-          [', . /', 'Slower · faster time · pause'],
-          ['F5 · Esc', 'Save · close panel or open the menu'],
+          ['Click', 'Take control of the mouse (Esc releases it)'],
+          ['WASD · Shift · Space', 'Walk · run · jump (hold in the air for the jetpack)'],
+          ['Left / right mouse (hold)', 'Mine · analyse and catalogue'],
+          ['C · E · R', 'Scan · use, board, land, dock · recharge your suit'],
+          ['In the Wren', 'Mouse steers · W/S throttle · Shift boost · A/D turn · Space/Q up/down'],
+          ['In space', 'Space: cruise drive · A/D roll · E dock'],
+          ['Tab · M', 'Pack, refining, upgrades, survey · galaxy map'],
+          ['F5 · Esc', 'Save · menu'],
         ].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table>`;
       }
       if (tab === 'game') {
@@ -211,7 +211,7 @@ export function titleScreen(ui: UI, _saveExists?: boolean) {
     </div>
     <div class="modes">
       <button data-act="menu-new" data-arg="campaign" class="mode ${camp ? '' : 'primary'}"><b>${confirm === 'campaign' ? 'Overwrite and start' : '▶ New campaign'}</b><span>The story, step by step. Press Space to do the next thing. Free play opens when it ends.</span></button>
-      <button data-act="menu-new" data-arg="free" class="mode"><b>${confirm === 'free' ? 'Overwrite and start' : '★ Free play'}</b><span>Everything unlocked. Go anywhere, land anywhere, try every tool.</span></button>
+      <button data-act="menu-new" data-arg="free" class="mode"><b>${confirm === 'free' ? 'Overwrite and start' : '★ Free play'}</b><span>Explore: walk alien worlds, mine and catalogue life, fly your ship to space and jump between stars.</span></button>
     </div>
     ${confirm ? '<p class="small warn">That replaces your saved game in that mode (a backup copy is kept in this browser). Click again to confirm.</p>' : ''}
     <div class="row center">

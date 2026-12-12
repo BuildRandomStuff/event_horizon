@@ -83,6 +83,11 @@ export class UI {
   private lastSave = 0;
   private promptShown: unknown = null;
   menuOpen = false;
+  /** Free play's exploration mode: its own HUD and controls; this UI keeps the dialogue box, menus and panels. */
+  exploring = false;
+  /** Free play closes its own menus on Esc first; returns true if it did. */
+  escHook?: () => boolean;
+  get modalShown(): boolean { return !this.modalEl.classList.contains('hidden'); }
 
   constructor(parent: HTMLElement, public game: Game, public r: Renderer, public services: Services = {}) {
     this.root = parent;
@@ -264,6 +269,16 @@ export class UI {
     window.addEventListener('keydown', (e) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; }
+      if (this.exploring) {
+        if (e.key === 'Escape') {
+          if (this.open) this.close();
+          else if (this.menuOpen) { if (!this.v.titleShown) this.act('menu-resume', ''); }
+          else if (this.modalShown) this.hideModal();
+          else if (!this.escHook?.()) this.act('menu', '');
+        } else if (e.key === 'F5') { e.preventDefault(); this.save(true); }
+        else if (e.key === 'Enter' && !this.menuOpen) this.dialogue.advance();
+        return;
+      }
       if (this.menuOpen && e.key !== 'Escape') return;
       const k = e.key.toLowerCase();
       const g = this.game;
@@ -335,6 +350,7 @@ export class UI {
     this.root.classList.toggle('mode-campaign', g.campaign);
     this.root.classList.toggle('mode-free', !g.campaign);
     this.root.classList.toggle('title-up', !!this.v.titleShown);
+    this.root.classList.toggle('mode-explore', this.exploring);
     this.director.tick();
     this.updateLabels();
     // Interaction prompt + crosshair
@@ -507,6 +523,7 @@ export class UI {
   }
 
   mapClick(id: string) {
+    if (this.exploring) { if (!id.startsWith('neb:') && id !== 'ship') this.r.mapSelect(id); return; }
     if (id.startsWith('neb:') || id === 'ship' || this.game.campaign) return;
     const s = this.game.galaxy.summaryById(id);
     if (s) { this.r.map.selected = s; this.show('nav', { navTab: 'jump', jumpTarget: id }); }

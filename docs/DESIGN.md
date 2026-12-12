@@ -57,7 +57,36 @@ ELIAS was built for the defunded Ashfall timing programme and spent decades in s
 
 The **campaign** is guided. `src/story/director.ts` looks at the current objective and the real state of the world (what has been measured, analysed and proposed, where the ship is) and offers exactly one next step. The player takes it with one button (Space, a click, or the VR grip). Steps call the same `Game` actions the free-play consoles use: jumps, docking, observations, analyses, hypotheses. The science is still done for real; the director only decides the order. Jumps and docking are cinematic: the drive is charged and the ship goes, without the in-system transfer planning that free play exposes. All text arrives as dialogue. Story letters are split into short spoken lines, ELIAS' reactions are dropped when the queue is busy, and nothing opens a window by itself. The one choice in the story, at the merger, appears as answers under ELIAS' question. A test (`tests/director.test.ts`) plays the whole story by pressing the button about sixty times.
 
-**Free play** starts with everything unlocked and no objectives: a menu to jump anywhere instantly, orbit or land on any world with a surface, refill the ship and skip time, plus every console in a labelled dock. Fuel, power, parts and credits never run out unless that is switched off. The campaign turns into free play when it ends; the two modes keep separate save slots.
+**Free play** is an open survival-exploration game built in `src/explore`, with its own state (`game.s.ex`) beside the campaign's. The campaign turns into it when the story ends; the two modes keep separate save slots.
+
+### Free play: exploration
+
+- **Worlds from the real catalogue.** Every planet and moon of every star can be visited. `buildProfile` turns a body's temperature, pressure, gravity, composition and star into what you meet there:
+  - hazards (cold, heat, radiation, corrosive air) and whether the air is breathable;
+  - ground, sky and sea colours;
+  - terrain style (continents, ridged mountains, mesas, dunes, craters, seas of water or methane);
+  - storms and day length;
+  - species of plants and animals with generated common and Latin names;
+  - weighted mineral deposits.
+
+  How much life a world has follows a game-side rule on temperature and pressure (rich at 245–325 K and 0.2–15 bar, none below 0.01 bar), because hard-science generation makes temperate worlds rare. Free play begins on a fixed temperate, tidally locked world near the start.
+- **Endless surfaces.** A surface is an endless plane mapped onto the world's sphere (`regionToDir` / `dirToRegion`), on a compressed "game radius" so that a world can be flown around.
+  - A height field (`TerrainField`) is sampled by a quadtree of tiles that sharpens around the camera. Every material bends the horizon down with distance, so small worlds look small.
+  - Plants, rocks, ore and grass are placed deterministically per 48 m cell, sites of interest per 900 m cell and herds per 360 m cell. What you mine stays mined.
+- **Survival loop.**
+  - Life support, hazard protection, health and shields, and the jetpack are the suit's meters.
+  - The Prospector has a charge and heats up as you mine.
+  - The Wren has hull and fuel.
+  - Each meter is recharged from a mined resource: oxygen, lithium, carbon, hydrogen and iron.
+  - Refining recipes turn water into oxygen and hydrogen, water into deuterium, and helium-3 plus deuterium into jump cells.
+  - Upgrades cost materials and credits.
+  - Credits come from cataloguing, surveying, salvage and selling at stations.
+- **Seamless flight.** The Wren flies in the region's frame until it climbs past the atmosphere's ceiling, then hands over to a compressed system layout (`layoutSystem`), and back again when it drops into a landable world.
+  - The system layout has planets hundreds of kilometres apart, moons around their parents, a station in every system, the Asterion parked above the best world, and a field of mineable asteroids.
+  - The cruise drive scales its speed to the distance to the nearest body.
+  - Jumps between stars use the real galaxy, cost a jump cell, and are limited by the Asterion's range (16 ly, plus 8 ly per drive upgrade).
+- **Guidance without pop-ups.** A nine-step field guide on the HUD leads from the first scan to the first jump. ELIAS speaks through the same dialogue box as the campaign, and recovered logs at beacons, probes and shelters add to the story of the anomaly.
+- **Headless core.** `Explorer` (`src/explore/sim.ts`) has no rendering dependencies. `tests/explore.test.ts` walks, mines, catalogues, survives a frozen moon, flies from the ground to space, docks, refines a jump cell and jumps.
 
 ### Simulation core
 
@@ -105,6 +134,7 @@ Device actions such as `observe`, `wait` and `analyze` suspend the program and r
 - **Interior:** generated from the design's pressurised modules, with consoles whose canvas screens show live data.
 - **Surface:** procedural terrain shaped by body type (craters on airless bodies, flattening under pressure, lava on hot worlds), the local solar angle and a headlamp at night.
 - **Galaxy map:** its own scene, in ly.
+- **Free play:** `GroundView` draws a world's surface: a floating origin snapped every 512 m, a streamed quadtree with skirts, instanced plants, rocks and grass, rigged animals, the analytic sky and a curvature patch in every material. `OrbitView` draws the system with the camera at the origin: the same star, planet, atmosphere and ring shaders as the space view, the Asterion's real ship model and a chase camera on the Wren. Both go through the renderer's bloom, warp and tone mapping.
 
 ## 4. Scientific liberties
 
@@ -129,7 +159,7 @@ The server is authoritative only for shared science: first discoverers, verdicts
 
 - Four graphics tiers, chosen automatically and adjustable.
 - Every line of dialogue is on screen with the speaker's name; optional speech synthesis with a voice per character.
-- The campaign needs one button. Mouse look is drag-to-look everywhere (no pointer lock), with sensitivity and invert-Y settings.
-- In free play every action is available from panels as well as from walking to consoles.
+- The campaign needs one button. Its mouse look is drag-to-look (no pointer lock), with sensitivity and invert-Y settings.
+- Free play uses pointer lock (click to take the mouse, Esc to release it), falling back to drag-to-look where pointer lock is unavailable. It needs a mouse and keyboard; it does not support VR or touch yet.
 - Responsive layout down to phone width.
-- In VR, the grip button continues the campaign, captions follow your view, and in free play every console is usable from the floating board.
+- In VR, the grip button continues the campaign and captions follow your view.
