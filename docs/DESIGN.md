@@ -53,6 +53,12 @@ ELIAS was built for the defunded Ashfall timing programme and spent decades in s
 
 ## 3. Systems
 
+### Two modes
+
+The **campaign** is guided. `src/story/director.ts` looks at the current objective and the real state of the world (what has been measured, analysed and proposed, where the ship is) and offers exactly one next step. The player takes it with one button (Space, a click, or the VR grip). Steps call the same `Game` actions the free-play consoles use: jumps, docking, observations, analyses, hypotheses. The science is still done for real; the director only decides the order. Jumps and docking are cinematic: the drive is charged and the ship goes, without the in-system transfer planning that free play exposes. All text arrives as dialogue. Story letters are split into short spoken lines, ELIAS' reactions are dropped when the queue is busy, and nothing opens a window by itself. The one choice in the story, at the merger, appears as answers under ELIAS' question. A test (`tests/director.test.ts`) plays the whole story by pressing the button about sixty times.
+
+**Free play** starts with everything unlocked and no objectives: a menu to jump anywhere instantly, orbit or land on any world with a surface, refill the ship and skip time, plus every console in a labelled dock. Fuel, power, parts and credits never run out unless that is switched off. The campaign turns into free play when it ends; the two modes keep separate save slots.
+
 ### Simulation core
 
 The `Game` class owns the state (`GameState`, which is JSON-serialisable and versioned) and exposes actions. Each action returns `{ok, reason}`. Time warp runs from ×1 to ×1M; `maxWarp()` caps it near events, and `waitTo()` skips ahead. Sub-systems communicate through the `EventBus`.
@@ -122,8 +128,8 @@ The server is authoritative only for shared science: first discoverers, verdicts
 ## 6. Accessibility and scale
 
 - Four graphics tiers, chosen automatically and adjustable.
-- Subtitles for all ELIAS speech; optional speech synthesis.
-- Mouse sensitivity and invert-Y settings.
-- Every action is available from panels as well as from walking to consoles.
+- Every line of dialogue is on screen with the speaker's name; optional speech synthesis with a voice per character.
+- The campaign needs one button. Mouse look is drag-to-look everywhere (no pointer lock), with sensitivity and invert-Y settings.
+- In free play every action is available from panels as well as from walking to consoles.
 - Responsive layout down to phone width.
-- In VR, every console is usable from the floating board.
+- In VR, the grip button continues the campaign, captions follow your view, and in free play every console is usable from the floating board.

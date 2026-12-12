@@ -73,7 +73,7 @@ export function registerPrograms(ui: UI) {
   const current = (): ProgramRecord | undefined => g.s.programs.find((p) => p.id === ui.v.progId);
 
   ui.panel({
-    id: 'programs', title: 'Programs (ASTRA)', icon: '⌨', key: 'p', dock: true, live: 800, wide: true,
+    id: 'programs', title: 'Programs (ASTRA)', icon: '⌨', key: 'p', dock: true, short: 'Programs', live: 800, wide: true,
     render: () => {
       const rec = current();
       let h = '<div class="split prog">';

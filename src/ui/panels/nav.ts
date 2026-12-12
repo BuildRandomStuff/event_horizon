@@ -11,7 +11,7 @@ export function registerNav(ui: UI) {
   ui.v.navTab ??= 'system';
 
   ui.panel({
-    id: 'nav', title: 'Navigation', icon: '⌖', key: 'n', dock: true, live: 600, wide: false,
+    id: 'nav', title: 'Navigation', icon: '⌖', key: 'n', dock: true, short: 'Navigate', live: 600, wide: false,
     // Opening the navigation console counts as taking the command chair (first commissioning objective).
     after: () => { g.s.story.flags.satBridge = true; },
     render: () => {

@@ -1,10 +1,14 @@
 /**
- * The HTML interface laid over the 3D view: HUD, object labels, notices,
- * ELIAS subtitles, the objective tracker, interaction prompts, the panel
- * host (each station's console) and modal dialogs. Panels are registered by
- * modules in ./panels; they render HTML strings and declare actions that the
- * click delegate dispatches. Everything calls Game actions; nothing here
- * changes simulation state directly.
+ * The HTML interface laid over the 3D view: HUD, object labels, the dialogue
+ * box, the objective checklist, interaction prompts, the panel host (each
+ * station's console) and menus. Panels are registered by modules in ./panels;
+ * they render HTML strings and declare actions that the click delegate
+ * dispatches. Everything calls Game actions; nothing here changes simulation
+ * state directly.
+ *
+ * Two layouts share this code. The campaign shows only the dialogue box, the
+ * one action button (Space) and the objective checklist: no panels, notices or
+ * pop-ups. Free play shows the full set of consoles in the dock.
  */
 import type { Game } from '../game/game';
 import { WARP_STEPS } from '../game/game';
@@ -12,8 +16,10 @@ import type { Renderer, View } from '../render/renderer';
 import { EV } from '../core/events';
 import { fmtDate, fmtDistance, fmtDuration } from '../core/units';
 import { esc, el } from './dom';
-import { nextObjective } from '../story/campaign';
-import { serialize, SAVE_KEY } from '../game/state';
+import { currentChapter, nextObjective, ACTS } from '../story/campaign';
+import { serialize, saveKey } from '../game/state';
+import { Dialogue } from './dialogue';
+import { Director } from '../story/director';
 
 export interface PanelDef {
   id: string;
@@ -27,13 +33,15 @@ export interface PanelDef {
   live?: number;
   wide?: boolean;
   dock?: boolean;
+  /** Short label under the dock icon. */
+  short?: string;
   visible?: (ui: UI) => boolean;
 }
 
 export type Action = (arg: string, target: HTMLElement, ui: UI) => void;
 
 export interface Services {
-  audio?: { click(): void; chime(kind: string): void; cue(kind: string): void; setMusic(on: boolean): void; setVolume(v: number): void; voice: boolean; musicOn: boolean; volume: number; resume(): void };
+  audio?: { click(): void; chime(kind: string): void; cue(kind: string): void; setMusic(on: boolean): void; setVolume(v: number): void; voice: boolean; musicOn: boolean; volume: number; resume(): void; say?(who: string, text: string, glitch?: number): void };
   net?: { connected: boolean; status: string; connect(url: string, name: string): void; disconnect(): void; chat(text: string): void; peers: { name: string; system: string }[]; org?: string; log: { t: number; from: string; text: string }[]; joinOrg(name: string): void; shareDiscoveries(): void };
   xr?: { supported: boolean; enter(): void };
   elias?: { available: boolean; busy: boolean; ask(text: string): Promise<string> };
@@ -55,7 +63,15 @@ export class UI {
   private labelLayer: HTMLElement;
   private labelPool: HTMLElement[] = [];
   private noticeEl: HTMLElement;
-  private subEl: HTMLElement;
+  private dlgEl: HTMLElement;
+  private actionEl: HTMLElement;
+  private bannerEl: HTMLElement;
+  private hintEl: HTMLElement;
+  dialogue: Dialogue;
+  director: Director;
+  private stepError = '';
+  private actionHtml = '';
+  private bannerTimer = 0;
   private promptEl: HTMLElement;
   private modalEl: HTMLElement;
   private crosshair: HTMLElement;
@@ -63,7 +79,6 @@ export class UI {
   private alertEl: HTMLElement;
   private objEl: HTMLElement;
   private toastSeen = new Set<string>();
-  private subtitles: { text: string; who: string; until: number }[] = [];
   private lastHud = 0;
   private lastSave = 0;
   private promptShown: unknown = null;
@@ -83,7 +98,12 @@ export class UI {
     this.dockEl = el('div', 'dock', parent);
     this.objEl = el('div', 'objective', parent);
     this.noticeEl = el('div', 'notices', parent);
-    this.subEl = el('div', 'subtitles', parent);
+    this.dlgEl = el('div', 'dialogue', parent);
+    this.actionEl = el('div', 'actionbar', parent);
+    this.bannerEl = el('div', 'banner', parent);
+    this.hintEl = el('div', 'hints', parent);
+    this.dialogue = new Dialogue(this.dlgEl);
+    this.director = new Director(game);
     this.promptEl = el('div', 'interact', parent);
     this.crosshair = el('div', 'crosshair', parent);
     this.panelEl = el('div', 'panel hidden', parent);
@@ -125,6 +145,7 @@ export class UI {
   /** Show the outcome of a Game action that returns {ok, reason}. */
   result(r: { ok: boolean; reason?: string } | null | undefined, okText?: string) {
     if (!r) return;
+    if (this.game.campaign) { if (!r.ok) this.stepError = r.reason ?? ''; return; }
     if (!r.ok) this.toast(r.reason ?? 'Not possible.', 'warn');
     else if (okText) this.toast(okText, 'good');
   }
@@ -192,14 +213,50 @@ export class UI {
 
   private bindGame() {
     const g = this.game;
-    g.bus.on(EV.NOTIFY, (n) => { if (!this.toastSeen.has(n.id)) { this.toastSeen.add(n.id); this.toast(n.text, n.kind); } });
-    g.bus.on(EV.ELIAS_SAY, (s) => {
-      const dur = 4000 + s.text.length * 45;
-      if (this.subtitles.some((x) => x.text === s.text)) return;
-      this.subtitles.push({ text: s.text, who: s.who, until: performance.now() + dur });
-      if (this.subtitles.length > 3) this.subtitles.shift();
+    g.bus.on(EV.NOTIFY, (n) => {
+      if (g.campaign) return; // the campaign has no pop-up notices: people tell you things instead
+      if (!this.toastSeen.has(n.id)) { this.toastSeen.add(n.id); this.toast(n.text, n.kind); }
     });
-    g.bus.on(EV.STORY_EVENT, (e) => { if (e.id === 'credits') setTimeout(() => this.credits(), 2500); });
+    // Everyone's lines go through the dialogue box. ELIAS' reactions to routine events carry a line id and may be dropped when busy.
+    g.bus.on(EV.ELIAS_SAY, (s) => this.dialogue.push({ who: s.who, text: s.text, droppable: !!s.lineId }));
+    // Lines spoken while the game was being set up (a new game's opening), before this UI was listening.
+    for (const s of g.speech) this.dialogue.push({ who: s.who, text: s.text, droppable: false });
+    g.bus.on(EV.CHAPTER_START, (e) => {
+      const ch = g.chapterById(e.chapterId);
+      if (ch) this.banner(`Act ${ACTS[ch.act]}`, ch.title, 5000);
+    });
+    g.bus.on(EV.OBJECTIVE_DONE, () => this.services.audio?.chime('good'));
+    g.bus.on(EV.STORY_EVENT, (e) => { if (e.id === 'credits') setTimeout(() => this.banner('Event Horizon', 'The story is complete. Free play is unlocked: the whole Reach is open.', 14000), 1500); });
+  }
+
+  /** A title card across the top of the screen that fades by itself. */
+  banner(title: string, sub: string, ms = 5000) {
+    this.bannerEl.innerHTML = `<div class="b-title">${esc(title)}</div><div class="b-sub">${esc(sub)}</div>`;
+    this.bannerEl.classList.add('show');
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = window.setTimeout(() => this.bannerEl.classList.remove('show'), ms);
+  }
+
+  /** The one action button: next line of dialogue, or the next campaign step. */
+  next() {
+    const g = this.game;
+    if (g.prompt || this.menuOpen) return;
+    if (this.dialogue.advance()) return;
+    if (!g.campaign) return;
+    const step = this.director.next();
+    if (!step) return;
+    if (step.view === 'interior') this.r.setView('interior');
+    else if (step.focus) this.r.setFocus(step.focus);
+    else if (step.view === 'exterior') this.r.setView('exterior');
+    const r = this.director.run(step);
+    this.stepError = r.ok ? '' : (r.reason ?? 'That did not work.');
+  }
+
+  /** Cycle the camera: outside, inside, and the surface when landed. */
+  cycleView() {
+    const order: View[] = ['exterior', 'interior', ...(this.game.s.loc.mode === 'landed' ? ['surface' as View] : [])];
+    const i = order.indexOf(this.r.view);
+    this.setView(order[(i + 1) % order.length]);
   }
 
   // ---------------------------------------------------------------- keys
@@ -209,6 +266,20 @@ export class UI {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; }
       if (this.menuOpen && e.key !== 'Escape') return;
       const k = e.key.toLowerCase();
+      const g = this.game;
+      // The action key: Space or Enter. On the surface in free play, Space jumps (unless a line of dialogue is waiting).
+      if ((e.code === 'Space' || e.key === 'Enter') && !e.repeat) {
+        const surfaceJump = e.code === 'Space' && !g.campaign && this.r.view === 'surface' && !this.dialogue.pending;
+        if (!surfaceJump) { e.preventDefault(); this.next(); return; }
+      }
+      if (g.prompt && /^[1-9]$/.test(k)) { this.act('choose', String(Number(k) - 1)); return; }
+      if (k === 'v') { this.cycleView(); return; }
+      if (g.campaign && e.key !== 'Escape') {
+        if (k === 't' && g.s.elias.alive) g.talk('here');
+        if (k === 'm') this.setView(this.r.view === 'map' ? 'exterior' : 'map');
+        if (k === 'f5') { e.preventDefault(); this.save(true); }
+        return;
+      }
       if (e.key === 'Escape') {
         if (this.open) this.close();
         else if (this.menuOpen) { if (!this.v.titleShown) this.act('menu-resume', ''); }
@@ -241,7 +312,11 @@ export class UI {
     this.action('pause', () => { g.paused = !g.paused; });
     this.action('skip', (a) => g.waitTo(g.s.t + Number(a)));
     this.action('focus', (a) => this.r.setFocus(a));
-    this.action('prompt', (a) => { const p = g.prompt; if (p) p.options[Number(a)]?.run(); this.hideModal(); });
+    this.action('prompt', (a) => { const p = g.prompt; if (p) p.options[Number(a)]?.run(); });
+    this.action('choose', (a) => { const p = g.prompt; if (p) p.options[Number(a)]?.run(); });
+    this.action('next', () => this.next());
+    this.action('cycle-view', () => this.cycleView());
+    this.action('talk-elias', () => { if (g.s.elias.alive) g.talk('here'); });
     this.action('modal-close', () => this.hideModal());
   }
 
@@ -251,50 +326,42 @@ export class UI {
     this.modalEl.innerHTML = `<div class="modal-card">${html}</div>`;
     if (document.pointerLockElement) document.exitPointerLock();
   }
-  hideModal() { this.modalEl.className = 'modal hidden'; this.modalEl.innerHTML = ''; this.promptShown = null; }
-
-  private credits() {
-    const g = this.game;
-    const msg = [...g.s.messages].reverse().find((m) => m.subject === 'Report accepted');
-    this.modal(`
-      <h1 class="title-small">EVENT HORIZON</h1>
-      <p class="dim">The Last Observatory</p>
-      <pre class="report">${esc(msg?.body ?? '')}</pre>
-      ${g.s.elias.finalMessage ? `<h3>ELIAS — final message</h3><pre class="report">${esc(g.s.elias.finalMessage)}</pre>` : ''}
-      <p class="dim">The main story is complete. The Reach — and every unexplained thing in it — is still open.</p>
-      <button data-act="modal-close" class="primary">Continue exploring</button>`, 'credits');
-  }
+  hideModal() { this.modalEl.className = 'modal hidden'; this.modalEl.innerHTML = ''; }
 
   // ---------------------------------------------------------------- per-frame
   update() {
     const now = performance.now();
     const g = this.game;
+    this.root.classList.toggle('mode-campaign', g.campaign);
+    this.root.classList.toggle('mode-free', !g.campaign);
+    this.root.classList.toggle('title-up', !!this.v.titleShown);
+    this.director.tick();
     this.updateLabels();
     // Interaction prompt + crosshair
     const fp = this.r.view === 'interior' || this.r.view === 'surface';
     this.crosshair.style.display = fp && !this.open ? 'block' : 'none';
     const h = this.r.hover;
-    this.promptEl.innerHTML = h && !this.open ? `<kbd>E</kbd> ${esc(h.label)}` : fp && !this.r.pointerLocked && !this.open ? 'Click to look around · WASD to move · Shift to run' : '';
-    // Prompt from a scripted sequence
+    this.promptEl.innerHTML = h && !this.open ? `<kbd>E</kbd> or click · ${esc(h.label)}` : '';
+    // A choice in a scripted scene: the question and its answers appear together above the action key, and are read aloud.
     if (g.prompt && this.promptShown !== g.prompt) {
       this.promptShown = g.prompt;
-      this.modal(`<p class="prompt-text">${esc(g.prompt.text)}</p>${g.prompt.options.map((o, i) => `<button data-act="prompt" data-arg="${i}" class="primary block">${esc(o.label)}</button>`).join('')}`, 'prompt');
+      const q = this.promptQuestion();
+      this.services.audio?.say?.(q.who, q.text, g.s.elias.glitch);
     }
-    // Subtitles
-    this.subtitles = this.subtitles.filter((s) => s.until > now);
-    const subHtml = this.subtitles.map((s) => `<div class="sub"><b>${esc(s.who)}</b> ${esc(s.text)}</div>`).join('');
-    if (this.subEl.innerHTML !== subHtml) this.subEl.innerHTML = subHtml;
-    if (now - this.lastHud > 150) { this.lastHud = now; this.updateHud(); }
+    if (!g.prompt) this.promptShown = null;
+    this.dialogue.pause(this.menuOpen);
+    this.dialogue.update(now);
+    if (now - this.lastHud > 150) { this.lastHud = now; this.updateHud(); this.updateActionBar(); }
     if (this.open) {
       const p = this.panels.get(this.open)!;
       if (p.live && now - this.lastRender > p.live) this.refresh();
     }
-    if (now - this.lastSave > 60000) { this.lastSave = now; this.save(false); }
+    if (!this.v.titleShown && now - this.lastSave > 60000) { this.lastSave = now; this.save(false); }
   }
 
   save(announce: boolean) {
     try {
-      localStorage.setItem(SAVE_KEY, serialize(this.game.s));
+      localStorage.setItem(saveKey(this.game.s.slot), serialize(this.game.s));
       if (announce) this.toast('Game saved.', 'good');
     } catch (e) { if (announce) this.toast('Could not save: ' + (e as Error).message, 'bad'); }
   }
@@ -310,36 +377,84 @@ export class UI {
       loc.mode === 'landed' ? `Landed · ${body?.name}` : `Free space · ${(g.primaryDistance() / 1.496e11).toFixed(2)} AU`;
     this.hud.left.innerHTML = `<div class="date">${fmtDate(s.t)}</div><div class="where">${esc(g.system.special === 'choir' ? 'The Choir' : g.system.name)} — ${esc(where)}</div>`;
     const eff = g.paused ? 0 : g.waitUntil !== null ? Math.max(g.warp, 1) : Math.min(g.warp, g.maxWarp());
-    let w = `<button data-act="pause" class="${g.paused ? 'on' : ''}" title="Pause (/)">${g.paused ? '▶' : '❚❚'}</button>`;
-    WARP_STEPS.forEach((x, i) => { w += `<button data-act="warp" data-arg="${i}" class="${!g.paused && g.warpIndex === i ? 'on' : ''}" title="Time ×${x}">${x >= 1e6 ? '1M' : x >= 1000 ? x / 1000 + 'k' : x}×</button>`; });
-    w += `<span class="warp-eff">${g.waitUntil !== null ? 'skipping…' : g.paused ? 'paused' : `×${eff >= 1000 ? (eff / 1000).toFixed(0) + 'k' : eff}`}</span>`;
+    let w = '';
+    if (!g.campaign) {
+      w = `<button data-act="pause" class="${g.paused ? 'on' : ''}" title="Pause (/)">${g.paused ? '▶' : '❚❚'}</button>`;
+      WARP_STEPS.forEach((x, i) => { w += `<button data-act="warp" data-arg="${i}" class="${!g.paused && g.warpIndex === i ? 'on' : ''}" title="Time ×${x}">${x >= 1e6 ? '1M' : x >= 1000 ? x / 1000 + 'k' : x}×</button>`; });
+      w += `<span class="warp-eff">${g.waitUntil !== null ? 'skipping…' : g.paused ? 'paused' : `×${eff >= 1000 ? (eff / 1000).toFixed(0) + 'k' : eff}`}</span>`;
+    }
     if (this.hud.warp.innerHTML !== w) this.hud.warp.innerHTML = w;
     const e = s.elias;
     const net = this.services.net;
-    this.hud.right.innerHTML = `<span title="Credits">◈ ${Math.round(s.db.credits)}</span><span class="${e.alive ? 'mood-' + e.mood : 'dim'}" title="ELIAS">ELIAS ${e.alive ? e.mood : '—'}</span>${net ? `<span class="${net.connected ? 'good' : 'dim'}" title="Network">${net.connected ? '● ' + net.peers.length + ' online' : '○ offline'}</span>` : ''}<span class="dim">${Math.round(this.r.fps)} fps</span>`;
+    const mood = `<span class="${e.alive ? 'mood-' + e.mood : 'dim'}" title="ELIAS">ELIAS ${e.alive ? e.mood : '—'}</span>`;
+    const menu = '<button data-act="menu" class="menu-btn" title="Menu (Esc)">☰ Menu</button>';
+    const right = g.campaign ? `${mood}${menu}` : `<span title="Credits">◈ ${Math.round(s.db.credits).toLocaleString('en')}</span>${mood}${net ? `<span class="${net.connected ? 'good' : 'dim'}" title="Network">${net.connected ? '● ' + net.peers.length + ' online' : '○ offline'}</span>` : ''}<span class="dim">${Math.round(this.r.fps)} fps</span>${menu}`;
+    if (this.hud.right.innerHTML !== right) this.hud.right.innerHTML = right;
     // Alerts
     const issues = g.shipIssues();
     const ah = issues.slice(0, 3).map((i) => `<div class="alert">${esc(i)}</div>`).join('');
     if (this.alertEl.innerHTML !== ah) this.alertEl.innerHTML = ah;
     // Dock
     let d = '';
-    const views: [View, string, string][] = [['exterior', '◉', 'Exterior (1)'], ['interior', '⌂', 'Interior (2)'], ['surface', '⛰', 'Surface (3)'], ['map', '✦', 'Galaxy map (M)']];
-    for (const [v, ic, t] of views) if (v !== 'surface' || loc.mode === 'landed') d += `<button data-act="view" data-arg="${v}" class="${this.r.view === v ? 'on' : ''}" title="${t}">${ic}</button>`;
-    d += '<hr>';
-    for (const p of this.panels.values()) {
-      if (!p.dock || (p.visible && !p.visible(this))) continue;
-      const badge = p.id === 'comms' ? s.messages.filter((m) => !m.read).length : 0;
-      const title = typeof p.title === 'function' ? p.title(this) : p.title;
-      d += `<button data-act="panel" data-arg="${p.id}" class="${this.open === p.id ? 'on' : ''}" title="${esc(title)}${p.key ? ` (${p.key.toUpperCase()})` : ''}">${p.icon}${badge ? `<i class="badge">${badge}</i>` : ''}</button>`;
+    const views: [View, string, string, string][] = [['exterior', '◉', 'Outside', 'Outside the ship (1)'], ['interior', '⌂', 'Inside', 'Inside the ship (2)'], ['surface', '⛰', 'Surface', 'On the surface (3)'], ['map', '✦', 'Map', 'Galaxy map (M)']];
+    if (!g.campaign) {
+      for (const [v, ic, lb, t] of views) if (v !== 'surface' || loc.mode === 'landed') d += `<button data-act="view" data-arg="${v}" class="${this.r.view === v ? 'on' : ''}" title="${t}"><span class="ic">${ic}</span><span class="lb">${lb}</span></button>`;
+      d += '<hr>';
+      for (const p of this.panels.values()) {
+        if (!p.dock || (p.visible && !p.visible(this))) continue;
+        const badge = p.id === 'comms' ? s.messages.filter((m) => !m.read).length : 0;
+        const title = typeof p.title === 'function' ? p.title(this) : p.title;
+        d += `<button data-act="panel" data-arg="${p.id}" class="${this.open === p.id ? 'on' : ''}${p.id === 'free' ? ' free' : ''}" title="${esc(title)}${p.key ? ` (${p.key.toUpperCase()})` : ''}"><span class="ic">${p.icon}</span><span class="lb">${esc(p.short ?? title)}</span>${badge ? `<i class="badge">${badge}</i>` : ''}</button>`;
+      }
     }
     if (this.dockEl.innerHTML !== d) this.dockEl.innerHTML = d;
-    // Objective tracker
-    const ch = g.chapter();
-    const obj = nextObjective(s.story);
-    const merger = s.story.chapter === 'instrument' || s.story.chapter === 'two-voices' ? `<div class="merger">Wavefront in ${fmtDuration(Math.max(0, g.mergerIn()))}</div>` : '';
-    const oh = ch ? `<div class="act">Act ${ch.act} · ${esc(ch.title)}</div>${obj ? `<div class="obj">○ ${esc(obj.text)}</div>${obj.progress ? `<div class="dim small">${esc(obj.progress(g.storyView()))}</div>` : ''}` : ''}${merger}` : s.story.ended ? '<div class="act">Open universe</div>' : '';
+    // Objective checklist (campaign) or mode tag (free play)
+    let oh = '';
+    const ch = currentChapter(s.story);
+    if (g.campaign && ch) {
+      const done = s.story.done[ch.id] ?? [];
+      const cur = nextObjective(s.story);
+      const items = ch.objectives.filter((o) => !o.optional).map((o) => {
+        const state = done.includes(o.id) ? 'done' : o === cur ? 'now' : 'later';
+        const prog = o === cur && o.progress ? ` <span class="prog">${esc(o.progress(g.storyView()))}</span>` : '';
+        return `<li class="${state}">${state === 'done' ? '✓' : state === 'now' ? '▸' : '○'} ${esc(o.text)}${prog}</li>`;
+      }).join('');
+      const merger = s.story.chapter === 'instrument' || s.story.chapter === 'two-voices' ? `<div class="merger">Merger wavefront in ${fmtDuration(Math.max(0, g.mergerIn()))}</div>` : '';
+      oh = `<div class="act">Act ${esc(ACTS[ch.act])}</div><div class="ch">${esc(ch.title)}</div><ul class="checklist">${items}</ul>${merger}`;
+    } else if (!g.campaign) {
+      oh = '<div class="act">Free play</div><div class="dim small">Everything unlocked · ★ menu or H</div>';
+    }
     if (this.objEl.innerHTML !== oh) this.objEl.innerHTML = oh;
-    this.objEl.onclick = () => this.show('comms', { commsTab: 'mission' });
+    this.objEl.onclick = g.campaign ? null : () => this.show('free');
+    // Control hints
+    const hints = g.campaign
+      ? `<kbd>Space</kbd> continue · <kbd>drag</kbd> look · <kbd>scroll</kbd> zoom · <kbd>V</kbd> inside/outside${this.r.view === 'interior' || this.r.view === 'surface' ? ' · <kbd>WASD</kbd> walk' : ''} · <kbd>T</kbd> talk to ELIAS · <kbd>Esc</kbd> menu`
+      : `<kbd>drag</kbd> look · <kbd>scroll</kbd> zoom · <kbd>V</kbd> inside/outside · <kbd>WASD</kbd> walk · <kbd>E</kbd> use · <kbd>H</kbd> free-play menu · <kbd>Esc</kbd> menu`;
+    if (this.hintEl.innerHTML !== hints) this.hintEl.innerHTML = hints;
+  }
+
+  private promptQuestion(): { who: string; text: string } {
+    const t = this.game.prompt?.text ?? '';
+    const m = /^([^:“]+):\s*“?([\s\S]*?)”?$/.exec(t);
+    return { who: m ? m[1].trim() : 'ELIAS', text: m ? m[2] : t };
+  }
+
+  /** Campaign: the button that does the next thing (or the answers to a choice). */
+  private updateActionBar() {
+    const g = this.game;
+    let html = '';
+    if (g.prompt) {
+      const q = this.promptQuestion();
+      html = `<div class="choices"><div class="dlg-box question"><div class="dlg-who elias">${esc(q.who)}</div><div class="dlg-text">${esc(q.text)}</div></div>${g.prompt.options.map((o, i) => `<button data-act="choose" data-arg="${i}" class="choice"><kbd>${i + 1}</kbd> ${esc(o.label)}</button>`).join('')}</div>`;
+    } else if (g.campaign && !this.v.titleShown) {
+      if (this.dialogue.pending) html = `<button data-act="next" class="next soft"><kbd>Space</kbd> Next line</button>`;
+      else if (!this.director.idle()) html = `<div class="busy"><span class="spin"></span>${esc(this.director.busyLabel || (g.inSequence ? '' : 'Working…'))}</div>`;
+      else {
+        const step = this.director.next();
+        if (step) html = `<button data-act="next" class="next"><kbd>Space</kbd> ${esc(step.label)}</button>${this.stepError ? `<div class="step-err">${esc(this.stepError)}</div>` : ''}`;
+      }
+    }
+    if (html !== this.actionHtml) { this.actionEl.innerHTML = html; this.actionHtml = html; }
   }
 
   private updateLabels() {
@@ -356,7 +471,7 @@ export class UI {
       if (!e) { e = el('div', 'label', this.labelLayer); this.labelPool.push(e); }
       const id = l.id;
       e.onclick = () => this.r.setFocus(id);
-      e.ondblclick = () => this.show('nav', { navTab: 'system', navDest: id });
+      e.ondblclick = () => { if (!this.game.campaign) this.show('nav', { navTab: 'system', navDest: id }); };
       e.style.display = 'block';
       e.style.transform = `translate(${p.x.toFixed(0)}px, ${p.y.toFixed(0)}px)`;
       e.dataset.id = l.id;
@@ -392,7 +507,7 @@ export class UI {
   }
 
   mapClick(id: string) {
-    if (id.startsWith('neb:') || id === 'ship') return;
+    if (id.startsWith('neb:') || id === 'ship' || this.game.campaign) return;
     const s = this.game.galaxy.summaryById(id);
     if (s) { this.r.map.selected = s; this.show('nav', { navTab: 'jump', jumpTarget: id }); }
   }

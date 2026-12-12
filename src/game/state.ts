@@ -47,10 +47,19 @@ export interface Installation {
   lastSync: number;
 }
 
+export type GameMode = 'campaign' | 'freeplay';
+export type SaveSlot = 'campaign' | 'free';
+
 export interface GameState {
   version: 1;
   seed: number;
   playerName: string;
+  /** 'campaign' runs the guided story; 'freeplay' has everything unlocked and no objectives. A finished campaign turns into free play. */
+  mode: GameMode;
+  /** Which save slot the game lives in. It never changes, even when a finished campaign becomes free play. */
+  slot: SaveSlot;
+  /** Free-play options. */
+  free?: { infinite: boolean };
   created: number; // real ms
   t: number; // game seconds since 2479-01-01
   clock: AnomalyClock;
@@ -73,11 +82,17 @@ export interface GameState {
 
 export const SAVE_KEY = 'event-horizon-save';
 
-export function newGameState(playerName = 'Hollis', seed = 2479): GameState {
+export function saveKey(slot: SaveSlot): string {
+  return slot === 'free' ? `${SAVE_KEY}-free` : SAVE_KEY;
+}
+
+export function newGameState(playerName = 'Hollis', seed = 2479, mode: GameMode = 'campaign'): GameState {
   return {
     version: 1,
     seed,
     playerName,
+    mode,
+    slot: mode === 'freeplay' ? 'free' : 'campaign',
     created: Date.now(),
     t: 6 * 3600,
     clock: defaultAnomalyClock(),
@@ -109,9 +124,18 @@ export function deserialize(json: string): GameState {
   s.stats.playtime ??= 0;
   s.elias.restoreAttempts ??= 0;
   s.story.contracts ??= [];
+  s.mode ??= s.story.ended ? 'freeplay' : 'campaign';
+  s.slot ??= 'campaign';
   return s;
 }
 
-export function hasSave(storage: Storage | undefined = globalThis.localStorage): boolean {
-  try { return !!storage?.getItem(SAVE_KEY); } catch { return false; }
+export function hasSave(slot: SaveSlot = 'campaign', storage: Storage | undefined = globalThis.localStorage): boolean {
+  try { return !!storage?.getItem(saveKey(slot)); } catch { return false; }
+}
+
+export function loadSave(slot: SaveSlot, storage: Storage | undefined = globalThis.localStorage): GameState | null {
+  try {
+    const json = storage?.getItem(saveKey(slot));
+    return json ? deserialize(json) : null;
+  } catch { return null; }
 }

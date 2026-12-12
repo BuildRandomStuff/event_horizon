@@ -13,7 +13,7 @@ export function registerStation(ui: UI) {
   ui.v.stTab ??= 'services';
 
   ui.panel({
-    id: 'station', title: () => g.station()?.name ?? 'Station', icon: '⌂', dock: true, live: 1500,
+    id: 'station', title: () => g.station()?.name ?? 'Station', icon: '⌂', dock: true, short: 'Station', live: 1500,
     visible: () => g.s.loc.mode === 'docked',
     render: () => {
       const st = g.station();
@@ -60,7 +60,7 @@ export function registerStation(ui: UI) {
 
   // ---------------------------------------------------------------- installations
   ui.panel({
-    id: 'installations', title: 'Installations', icon: '⛯', dock: true, live: 2000, wide: true,
+    id: 'installations', title: 'Installations', icon: '⛯', dock: true, short: 'Builds', live: 2000, wide: true,
     render: () => {
       const s = g.s;
       const here = s.installations.filter((i) => i.systemId === s.loc.systemId);

@@ -9,7 +9,7 @@ export function registerCrew(ui: UI) {
   ui.v.commsTab ??= 'messages';
 
   ui.panel({
-    id: 'comms', title: 'Comms & log', icon: '✉', key: 'j', dock: true, live: 1500, wide: true,
+    id: 'comms', title: 'Comms & log', icon: '✉', key: 'j', dock: true, short: 'Messages', live: 1500, wide: true,
     render: () => {
       const tab = ui.v.commsTab;
       let h = tabs(tab, [['messages', 'Messages'], ['mission', 'Mission'], ['contracts', 'Contracts'], ['journal', 'Journal'], ['network', 'Network']], 'comms-tab');
@@ -40,7 +40,7 @@ export function registerCrew(ui: UI) {
 
   // ---------------------------------------------------------------- ELIAS
   ui.panel({
-    id: 'elias', title: 'ELIAS', icon: '◐', dock: true, live: 1000, wide: true,
+    id: 'elias', title: 'ELIAS', icon: '◐', dock: true, short: 'ELIAS', live: 1000, wide: true,
     render: () => {
       const e = g.s.elias;
       if (!e.alive) return archiveView(ui);

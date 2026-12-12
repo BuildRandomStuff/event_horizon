@@ -29,7 +29,7 @@ export function registerScience(ui: UI) {
   ui.v.analysis ??= 'timing';
 
   ui.panel({
-    id: 'science', title: 'Science', icon: '🔭', key: 'f', dock: true, live: 800, wide: true,
+    id: 'science', title: 'Science', icon: '🔭', key: 'f', dock: true, short: 'Science', live: 800, wide: true,
     render: () => {
       const tab = ui.v.sciTab;
       let h = tabs(tab, [['observe', 'Observe'], ['analyze', 'Analyze'], ['hypotheses', 'Hypotheses'], ['database', 'Database'], ['samples', 'Samples'], ['discoveries', 'Discoveries']], 'sci-tab');

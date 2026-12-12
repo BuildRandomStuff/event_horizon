@@ -8,7 +8,7 @@ import { EventBus, EV } from '../core/events';
 import { RNG, hash, uid } from '../core/rng';
 import { AU, C, DAY, G, HOUR, LY, M_SUN, YEAR, clamp, fmtDate, fmtDuration } from '../core/units';
 import { V3, add, dist, len, scale, sub } from '../core/vec';
-import { CHOIR, NEBULAE } from '../astro/anchors';
+import { ANCHORS, CHOIR, NEBULAE } from '../astro/anchors';
 import { sourceDistanceLy, tauObs, burstPeriodDays, mergerStrain } from '../astro/anomaly';
 import { Galaxy, StarSystem, StarSummary } from '../astro/galaxy';
 import { Body, allBodies, describeBody } from '../astro/planets';
@@ -25,7 +25,7 @@ import { DesignStats, ShipDesign, analyzeDesign, refitCost, validateDesign } fro
 import { chargeNeeded, jumpRange, logShip, repairCost, repairPart, stepShip, syncParts, temperature, totalMass } from '../ship/sim';
 import { CHAPTERS, CHAPTER_BY_ID, CONTRACT_KINDS, Contract, StoryView, contractDone, currentChapter, mergerPacing, nextObjective, updateStory } from '../story/campaign';
 import { INSTALLATION_BY_KIND } from './installations';
-import { GameState, Installation, InstallationKind, Message, newGameState } from './state';
+import { GameMode, GameState, Installation, InstallationKind, Message, newGameState } from './state';
 import { RouteHop, bodyPosition, findBody, jumpTime, planRoute, planTransfer, starPosition } from './travel';
 
 /** Years of data in each station's timing archive. */
@@ -85,10 +85,132 @@ export class Game {
   private initNew() {
     const sys = this.system;
     if (sys.station) { this.s.loc.bodyId = sys.station.bodyId; this.s.loc.orbitAlt = sys.station.altitude; }
+    remember(this.s.elias, this.s.t, 'arrival', `We left the yard at Halcyon together for the first time.`, { systemId: sys.id, systemName: sys.station?.name ?? sys.name, weight: 0.8, tags: ['halcyon', 'start'] });
+    if (this.s.mode === 'freeplay') {
+      this.unlockFreePlay();
+      this.speak('ELIAS', `Free play, ${this.s.playerName}. Everything is unlocked: the whole Reach, every part in the shipyard, every instrument. Fuel, power and credits never run out.`);
+      this.speak('ELIAS', 'Open the Free Play menu, the star button or the H key, to go anywhere instantly, land on a world, or open any of the ship’s tools.');
+      return;
+    }
     const ch = CHAPTERS[0];
     this.message(ch.intro.from, ch.intro.subject, this.fill(ch.intro.body), 'story');
-    remember(this.s.elias, this.s.t, 'arrival', `We left the yard at Halcyon together for the first time.`, { systemId: sys.id, systemName: sys.station?.name ?? sys.name, weight: 0.8, tags: ['halcyon', 'start'] });
     this.say('greeting');
+  }
+
+  /** True while the guided story is running. */
+  get campaign(): boolean { return this.s.mode === 'campaign'; }
+
+  // ------------------------------------------------------------------ free play
+  /** Switch to free play: no objectives, everything unlocked, resources topped up. */
+  unlockFreePlay() {
+    const s = this.s;
+    const was: GameMode = s.mode;
+    s.mode = 'freeplay';
+    s.story.ended = true;
+    s.pacing.reachedChoir = true; // no more ephemeris revisions
+    s.free ??= { infinite: true };
+    s.db.credits = Math.max(s.db.credits, 1_000_000);
+    for (const k of Object.keys(s.materials) as Material[]) s.materials[k] = Math.max(s.materials[k], 5000);
+    s.ship.spares = Math.max(s.ship.spares, 200);
+    this.refillAll();
+    if (was !== 'freeplay') this.bus.emit(EV.MODE, { mode: 'freeplay' });
+  }
+
+  /** Fill every tank, the battery and the drive, and repair every part. */
+  refillAll() {
+    this.topUp();
+    const sh = this.s.ship;
+    for (const p of sh.design.parts) { const ps = sh.parts[p.uid]; if (ps) { ps.health = 1; ps.failure = undefined; ps.wear = 0; } }
+    sh.heatExcess = 0;
+    sh.crewDose = 0;
+  }
+
+  private topUp() {
+    const st = this.stats, sh = this.s.ship;
+    sh.propellant = { ...st.propellantCapacity };
+    sh.battery = st.batteryCapacity;
+    if (st.drive) sh.driveCharge = Math.max(sh.driveCharge, st.drive.chargeEnergy);
+    sh.o2 = 600;
+    sh.spares = Math.max(sh.spares, 50);
+    this.s.db.credits = Math.max(this.s.db.credits, 100_000);
+  }
+
+  /** Arrive at a system instantly: in orbit by its station if it has one, otherwise at its jump point. */
+  teleport(systemId: string): { ok: boolean; reason?: string } {
+    if (!this.galaxy.summaryById(systemId)) return { ok: false, reason: 'Unknown system.' };
+    const s = this.s;
+    s.pendingObs = undefined;
+    s.ship.burn = null;
+    s.ship.charging = false;
+    s.route = undefined;
+    this.waitUntil = null;
+    const first = !s.visited.includes(systemId);
+    s.loc = { systemId, mode: 'space', r: 0 };
+    this.sysCache = undefined;
+    const sys = this.system;
+    s.loc.r = sys.jumpThreshold * 1.2;
+    if (sys.station) s.loc = { systemId, mode: 'orbit', bodyId: sys.station.bodyId, orbitAlt: sys.station.altitude };
+    if (first) s.visited.push(systemId);
+    this.say('arrive');
+    this.bus.emit(EV.ARRIVED_SYSTEM, { systemId, first });
+    return { ok: true };
+  }
+
+  /** Go straight into orbit of a body in this system. */
+  orbitNow(bodyId: string): { ok: boolean; reason?: string } {
+    const b = findBody(this.system, bodyId);
+    if (!b) return { ok: false, reason: 'No such body here.' };
+    this.s.pendingObs = undefined;
+    this.s.loc = { systemId: this.s.loc.systemId, mode: 'orbit', bodyId, orbitAlt: Math.max(200e3, b.radius * 0.1) };
+    this.bus.emit(EV.ARRIVED_BODY, { systemId: this.s.loc.systemId, bodyId });
+    return { ok: true };
+  }
+
+  /** Orbit and land on a body in one go, ignoring the lander's limits (free play). */
+  landNow(bodyId: string): { ok: boolean; reason?: string } {
+    const r = this.orbitNow(bodyId);
+    if (!r.ok) return r;
+    return this.land(true);
+  }
+
+  /** The campaign's jump: straight to the jump point, drive charged, and away. */
+  cinematicJump(targetId: string): { ok: boolean; reason?: string } {
+    const s = this.s;
+    if (s.loc.mode === 'landed') this.launch();
+    if (s.loc.mode === 'jump') return { ok: false, reason: 'Already in transit.' };
+    s.loc = { systemId: s.loc.systemId, mode: 'space', r: this.system.jumpThreshold * 1.2 };
+    const target = this.galaxy.summaryById(targetId);
+    if (!target) return { ok: false, reason: 'Unknown system.' };
+    const need = chargeNeeded(this.stats, dist(target.pos, this.shipLy()), s.ship);
+    s.ship.driveCharge = Math.max(s.ship.driveCharge, Number.isFinite(need) ? need : 0);
+    const r = this.jump(targetId, true);
+    if (r.ok && s.loc.jump) this.waitTo(s.loc.jump.arrive + 1);
+    return r;
+  }
+
+  /** The campaign's docking: fly to the station and dock. */
+  cinematicDock(): { ok: boolean; reason?: string } {
+    const st = this.system.station;
+    if (!st) return { ok: false, reason: 'There is no station here.' };
+    if (this.s.loc.mode === 'landed') this.launch();
+    this.s.loc = { systemId: this.s.loc.systemId, mode: 'orbit', bodyId: st.bodyId, orbitAlt: st.altitude };
+    return this.dock();
+  }
+
+  /** Advance the simulation by `dt` game seconds at once, without real-time pacing. */
+  fastForward(dt: number) {
+    const end = this.s.t + dt;
+    for (let i = 0; i < 100000 && this.s.t < end - 1e-3; i++) {
+      this.step(Math.min(6 * HOUR, end - this.s.t));
+      if (this.prompt || this.seq.length) break;
+    }
+    this.checkStory();
+  }
+
+  /** Complete the observation in progress at once. */
+  finishObservationNow() {
+    const p = this.s.pendingObs;
+    if (p) this.fastForward(Math.max(1, p.until - this.s.t + 1));
   }
 
   // ------------------------------------------------------------------ accessors
@@ -168,7 +290,8 @@ export class Game {
     warp = Math.min(warp, this.maxWarp());
     let dt = realDt * warp;
     if (this.waitUntil !== null) dt = Math.min(dt, this.waitUntil - this.s.t);
-    dt = Math.min(dt, DAY);
+    // Long waits (a jump, the weeks before the merger) may cover more ground per frame so slow machines aren't left watching the clock.
+    dt = Math.min(dt, this.waitUntil !== null ? 8 * DAY : DAY);
     let done = 0;
     while (done < dt) {
       const h = Math.min(6 * HOUR, dt - done);
@@ -198,6 +321,7 @@ export class Game {
   private step(dt: number) {
     const s = this.s;
     const t0 = s.t;
+    if (s.mode === 'freeplay' && s.free?.infinite) this.topUp();
     const t1 = t0 + dt;
     // Ship systems
     const sys = this.system;
@@ -271,11 +395,20 @@ export class Game {
     this.bus.emit(EV.NOTIFY, n);
   }
 
-  message(from: string, subject: string, body: string, kind: Message['kind'] = 'station') {
-    const m: Message = { id: uid('msg'), t: this.s.t, from, subject, body, read: false, kind };
+  /**
+   * Deliver a message. In free play it lands in the comms log with a notice. In the campaign nothing pops up:
+   * story and system messages are spoken line by line instead (or `spoken` lines, or nothing if `spoken` is false).
+   */
+  message(from: string, subject: string, body: string, kind: Message['kind'] = 'station', spoken?: string[] | false) {
+    const campaign = this.campaign;
+    const m: Message = { id: uid('msg'), t: this.s.t, from, subject, body, read: campaign, kind };
     this.s.messages.push(m);
     this.bus.emit(EV.MESSAGE, m);
-    this.notify(`Message from ${from}: ${subject}`, kind === 'story' ? 'story' : 'info');
+    if (!campaign) { this.notify(`Message from ${from}: ${subject}`, kind === 'story' ? 'story' : 'info'); return; }
+    if (spoken === false) return;
+    const lines = spoken ?? (kind === 'story' || kind === 'system' ? letterLines(body) : []);
+    const who = speakerName(from);
+    for (const l of lines) this.speak(who, l);
   }
 
   private fill(text: string): string {
@@ -802,17 +935,20 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ surface
-  land(): { ok: boolean; reason?: string } {
+  /** Land from orbit. `force` skips the lander's limits (free play), but never lands on a world with no surface. */
+  land(force = false): { ok: boolean; reason?: string } {
     const s = this.s;
     const b = this.currentBody();
     if (s.loc.mode !== 'orbit' || !b) return { ok: false, reason: 'Enter orbit of a body first.' };
-    const lander = this.stats.lander;
-    if (!lander) return { ok: false, reason: 'No lander bay fitted.' };
     if (!b.landable) return { ok: false, reason: b.landingNote };
-    if (b.gravity > lander.maxGravity) return { ok: false, reason: `Surface gravity ${b.gravity.toFixed(1)} m/s² exceeds the lander’s limit.` };
-    if (b.atmosphere && b.atmosphere.pressure > 0.05 && !lander.heatShield) return { ok: false, reason: 'Atmospheric entry needs a heat shield.' };
-    const dvNeeded = 2 * Math.sqrt(G * b.mass / b.radius) * (b.atmosphere && b.atmosphere.pressure > 0.1 ? 0.6 : 1);
-    if (dvNeeded > lander.dv) return { ok: false, reason: `Round trip needs ${(dvNeeded / 1000).toFixed(1)} km/s; the lander has ${(lander.dv / 1000).toFixed(1)}.` };
+    if (!force) {
+      const lander = this.stats.lander;
+      if (!lander) return { ok: false, reason: 'No lander bay fitted.' };
+      if (b.gravity > lander.maxGravity) return { ok: false, reason: `Surface gravity ${b.gravity.toFixed(1)} m/s² exceeds the lander’s limit.` };
+      if (b.atmosphere && b.atmosphere.pressure > 0.05 && !lander.heatShield) return { ok: false, reason: 'Atmospheric entry needs a heat shield.' };
+      const dvNeeded = 2 * Math.sqrt(G * b.mass / b.radius) * (b.atmosphere && b.atmosphere.pressure > 0.1 ? 0.6 : 1);
+      if (dvNeeded > lander.dv) return { ok: false, reason: `Round trip needs ${(dvNeeded / 1000).toFixed(1)} km/s; the lander has ${(lander.dv / 1000).toFixed(1)}.` };
+    }
     const rng = new RNG(hash('site', b.id, s.stats.landings));
     s.loc = { ...s.loc, mode: 'landed', site: [rng.float(-60, 60), rng.float(-180, 180)] };
     s.stats.landings++;
@@ -1032,6 +1168,7 @@ export class Game {
 
   // ------------------------------------------------------------------ contracts
   private offerContracts() {
+    if (this.campaign) return;
     const st = this.s.story;
     if (st.contracts.filter((c) => c.status === 'open').length >= 4) return;
     const rng = new RNG(hash('contract', this.system.id, Math.floor(this.s.t / (30 * DAY))));
@@ -1198,9 +1335,17 @@ export class Game {
       '',
       'Halcyon timing programmes will continue to record the inspiral for 280 years. Every observatory in the Reach now knows what it is listening to.',
     ].filter(Boolean).join('\n');
-    this.message('Survey Director Mireille Abara', 'Report accepted', body, 'story');
+    this.message('Survey Director Mireille Abara', 'Report accepted', body, 'story', [
+      `Your report is accepted, Dr. ${s.playerName}. All of it.`,
+      'The waves from the merger are still travelling. They reach Ashfall in seventy years, Ostrava in about a hundred and ninety, and Halcyon in two hundred and eighty. Your report travels faster.',
+      'For the first time, people know about a gravitational-wave event before it arrives, and know its exact shape.',
+      'ELIAS stayed at the drive through peak strain so that the record, and you, would come home. His name is on the report, first.',
+      'The Reach is still full of things nobody understands. Go and look at them.',
+    ]);
     this.bus.emit(EV.STORY_EVENT, { id: 'credits' });
-    this.notify('The main story is complete. The Reach is still open — keep exploring.', 'story');
+    const wasCampaign = this.campaign;
+    this.unlockFreePlay();
+    if (!wasCampaign) this.notify('The main story is complete. The Reach is still open — keep exploring.', 'story');
   }
 
   // ------------------------------------------------------------------ scripted sequences
@@ -1235,3 +1380,29 @@ export class Game {
 }
 
 export { LY, sub, scale };
+
+/** Who a message is from, as a short speaker name for the dialogue box. */
+export function speakerName(from: string): string {
+  if (/^ELIAS \(/.test(from)) return 'ELIAS (recording)';
+  return from.split(',')[0].trim().replace(/^Survey Director /, 'Director ');
+}
+
+/** Break a letter into short spoken lines: paragraphs, then sentences, merged up to about 170 characters. Sign-offs are dropped. */
+export function letterLines(body: string): string[] {
+  const paras = body.split(/\n/).map((p) => p.trim()).filter((p) => p && !/^—\s/.test(p));
+  const out: string[] = [];
+  for (const p of paras) {
+    let cur = '';
+    for (const sentence of p.split(/(?<=[.!?…][”"’)]?)\s+(?=[A-Z“"(—])/)) {
+      const t = sentence.trim();
+      if (!t) continue;
+      if (cur && cur.length + t.length + 1 > 170) { out.push(cur); cur = t; } else cur = cur ? `${cur} ${t}` : t;
+    }
+    if (cur) out.push(cur);
+  }
+  // Fold greetings ("Dr. Hollis,") and short status lines into their neighbours.
+  for (let i = 0; i < out.length - 1; i++) {
+    if ((out[i].length < 28 && /,$/.test(out[i])) || (out[i].length < 48 && out[i + 1].length < 48)) { out[i] = `${out[i]}${/,$/.test(out[i]) ? ' ' : ' · '}${out[i + 1]}`; out.splice(i + 1, 1); i--; }
+  }
+  return out;
+}

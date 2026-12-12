@@ -41,6 +41,8 @@ export class XR {
   private turnLatch = false;
   private hovered: { i: number; hover?: Hover; board?: BoardButton; floor?: THREE.Vector3 }[] = [];
   lastSubtitle = '';
+  /** Caption under your view: the current line of dialogue and what the grip button will do. */
+  caption?: () => string;
 
   constructor(private r: Renderer, private ui: UI) {
     const nav = navigator as Navigator & { xr?: XRSystem };
@@ -54,6 +56,8 @@ export class XR {
       line.scale.z = 4;
       c.add(line);
       c.addEventListener('selectstart', () => this.select(i));
+      // Grip: the campaign's continue button.
+      c.addEventListener('squeezestart', () => { if (this.r.gl.xr.isPresenting) { this.ui.services.audio?.click(); this.ui.next(); } });
       r.rig.add(c);
       this.controllers.push(c);
       this.rays.push(line);
@@ -312,22 +316,28 @@ export class XR {
   }
 
   private updateSubtitles() {
-    const text = this.lastSubtitle;
+    const text = this.caption ? this.caption() : this.lastSubtitle;
     if (text === this.subsText) return;
     this.subsText = text;
     const g = this.subsCtx;
     g.clearRect(0, 0, 1024, 160);
     this.subs.visible = !!text;
     if (!text) { this.subsTex.needsUpdate = true; return; }
-    g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, 1024, 160);
-    g.fillStyle = '#e9f4ff'; g.font = '26px system-ui, sans-serif';
-    const words = text.split(' ');
-    let line = '', y = 42;
-    for (const w of words) {
-      if (g.measureText(line + w).width > 980) { g.fillText(line, 22, y); y += 34; line = ''; if (y > 150) break; }
-      line += w + ' ';
-    }
-    if (y <= 150) g.fillText(line, 22, y);
+    g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, 1024, 160);
+    const paras = text.split('\n');
+    let y = 36;
+    paras.forEach((p, pi) => {
+      const last = pi === paras.length - 1 && paras.length > 1;
+      g.fillStyle = last ? '#ffd27a' : '#e9f4ff';
+      g.font = last ? '600 24px system-ui, sans-serif' : '25px system-ui, sans-serif';
+      let line = '';
+      for (const w of p.split(' ')) {
+        if (g.measureText(line + w).width > 980) { if (y < 150) g.fillText(line, 22, y); y += 31; line = ''; }
+        line += w + ' ';
+      }
+      if (y < 155) g.fillText(line, 22, y);
+      y += 33;
+    });
     this.subsTex.needsUpdate = true;
   }
 }

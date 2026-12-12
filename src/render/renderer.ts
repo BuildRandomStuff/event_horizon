@@ -157,20 +157,19 @@ export class Renderer {
     const el = this.gl.domElement;
     let dragging = false, lx = 0, ly = 0, moved = 0;
     el.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Every view uses the same mouse: drag to look, scroll to zoom, click to use. No pointer lock to get stuck in.
     el.addEventListener('pointerdown', (e) => {
       el.focus();
-      if ((this.view === 'interior' || this.view === 'surface') && !this.pointerLocked && e.button === 0) {
-        el.requestPointerLock?.();
-        return;
-      }
       dragging = true; moved = 0; lx = e.clientX; ly = e.clientY;
     });
     window.addEventListener('pointerup', (e) => {
-      if (dragging && moved < 4 && this.view === 'map') {
-        const r = el.getBoundingClientRect();
-        const s = this.map.pick(e.clientX - r.left, e.clientY - r.top, this.viewport);
-        this.map.selected = s;
-        this.mapSelect(s?.id ?? null);
+      if (dragging && moved < 6 && e.button === 0) {
+        if (this.view === 'map') {
+          const r = el.getBoundingClientRect();
+          const s = this.map.pick(e.clientX - r.left, e.clientY - r.top, this.viewport);
+          this.map.selected = s;
+          this.mapSelect(s?.id ?? null);
+        } else if ((this.view === 'interior' || this.view === 'surface') && this.hover) this.onInteract(this.hover);
       }
       dragging = false;
     });
@@ -192,8 +191,11 @@ export class Renderer {
         if (e.buttons & 2) this.panMap(dx, dy);
         else this.map.orbit(dx, dy);
       } else if (this.view === 'exterior') {
-        this.yaw -= dx * 0.005;
-        this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch + dy * 0.005));
+        this.yaw -= dx * 0.005 * this.mouseSens;
+        this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch + dy * 0.005 * this.mouseSens));
+      } else {
+        this.look.yaw += dx * 0.004 * this.mouseSens;
+        this.look.pitch = Math.max(-1.45, Math.min(1.45, this.look.pitch + dy * 0.004 * this.mouseSens * (this.invertY ? -1 : 1)));
       }
     });
     el.addEventListener('wheel', (e) => {
@@ -208,7 +210,7 @@ export class Renderer {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       this.keys.add(e.code);
       if (e.code === 'KeyE' && this.hover) { this.onInteract(this.hover); if (document.pointerLockElement) document.exitPointerLock(); }
-      if (e.code === 'Space' && this.view === 'surface' && this.onGround) {
+      if (e.code === 'Space' && this.view === 'surface' && this.onGround && !this.game.campaign) {
         this.vy = Math.sqrt(2 * Math.max(this.surface.gravity, 0.05) * 0.45) * (this.surface.gravity < 3 ? 1.6 : 1);
         this.onGround = false;
       }

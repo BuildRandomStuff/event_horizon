@@ -58,10 +58,7 @@ export class Audio {
       if (e.id === 'elias-death') this.cue('death');
       if (e.id === 'credits') this.cue('ending');
     });
-    bus.on(EV.ELIAS_SAY, (s) => {
-      if (s.glitch > 0.2) this.glitch(s.glitch);
-      if (this.voice && s.who === 'ELIAS') this.speak(s.text, s.glitch ?? 0);
-    });
+    bus.on(EV.ELIAS_SAY, (s) => { if (s.glitch > 0.2 && s.who === 'ELIAS') this.glitch(s.glitch); });
     if (typeof window !== 'undefined') {
       const unlock = () => this.resume();
       window.addEventListener('pointerdown', unlock);
@@ -280,17 +277,23 @@ export class Audio {
   }
 
   // ---------------------------------------------------------------- voice
-  private speak(text: string, glitch: number) {
-    if (typeof speechSynthesis === 'undefined') return;
-    if (!this.voiceObj) {
-      const vs = speechSynthesis.getVoices();
-      this.voiceObj = vs.find((v) => /en-GB/i.test(v.lang) && /male|daniel|arthur|george/i.test(v.name)) ?? vs.find((v) => /^en/i.test(v.lang));
-    }
+  /** Read a line of dialogue aloud when voices are on. Each speaker keeps one voice and pitch. */
+  say(who: string, text: string, glitch = 0) {
+    if (!this.voice || typeof speechSynthesis === 'undefined') return;
+    const elias = who.startsWith('ELIAS');
+    const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+    if (!this.voiceObj) this.voiceObj = vs.find((v) => /en-GB/i.test(v.lang) && /male|daniel|arthur|george/i.test(v.name)) ?? vs[0];
+    let h = 0;
+    for (const c of who) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     let say = text.replace(/[“”]/g, '"');
-    if (glitch > 0.3) say = say.replace(/\b(\w{3,})\b/, (w) => `${w.slice(0, 2)}— ${w.slice(0, 2)}— ${w}`);
+    if (elias && glitch > 0.3) say = say.replace(/\b(\w{3,})\b/, (w) => `${w.slice(0, 2)}— ${w.slice(0, 2)}— ${w}`);
     const u = new SpeechSynthesisUtterance(say);
-    if (this.voiceObj) u.voice = this.voiceObj;
-    u.rate = 0.98; u.pitch = 0.85 - glitch * 0.2; u.volume = this.volume;
+    const voice = elias ? this.voiceObj : vs.length ? vs[h % vs.length] : undefined;
+    if (voice) u.voice = voice;
+    u.rate = elias ? 0.98 : 1.02;
+    u.pitch = elias ? 0.85 - glitch * 0.2 : 0.9 + (h % 5) * 0.08;
+    u.volume = this.volume;
+    speechSynthesis.cancel();
     speechSynthesis.speak(u);
   }
 }

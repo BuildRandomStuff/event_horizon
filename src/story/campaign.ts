@@ -193,7 +193,8 @@ export const CHAPTERS: Chapter[] = [
     objectives: [
       { id: 'detector', text: 'Confirm that ELIAS’ lattice responds to the bursts.', check: (v) => hypAtLeast(v.db, 'elias-detector', 'supported') },
       { id: 'station', text: 'Build a monitoring installation in the Choir system.', hint: 'Installations → deploy a timing array or strain monitor.', optional: true, check: (v) => v.installations.some((i) => i.systemId === 'anchor:veil-core') },
-      { id: 'wait', text: 'Hold station outside the jump threshold for the merger.', progress: (v) => v.mergerIn > 0 ? `${(v.mergerIn / DAY).toFixed(1)} days` : 'now', check: (v) => !!v.flags.mergerSeen },
+      // Complete only once the merger scene is over (ELIAS has made his choice), so the next chapter can quote his final message.
+      { id: 'wait', text: 'Hold station outside the jump threshold for the merger.', progress: (v) => v.mergerIn > 0 ? `${(v.mergerIn / DAY).toFixed(1)} days` : 'now', check: (v) => !!v.flags.mergerSeen && !v.eliasAlive },
     ],
     onComplete: 'merger',
     reward: 0,

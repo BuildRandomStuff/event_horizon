@@ -67,7 +67,8 @@ describe('full campaign playthrough', () => {
     expect(g.s.loc.mode).toBe('docked');
     expect(g.system.station?.name).toBe('Halcyon Station');
     expect(g.s.messages[0].subject).toMatch(/Welcome/);
-    expect(g.speech[0].who).toBe('ELIAS');
+    expect(g.speech[0].who).toBe('Director Mireille Abara');
+    expect(g.speech.some((s) => s.who === 'ELIAS')).toBe(true);
   });
 
   it('Act I: commissioning, Halcyon archive, Ilmari coincidence', () => {

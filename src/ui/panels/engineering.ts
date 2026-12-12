@@ -42,7 +42,7 @@ export function registerEngineering(ui: UI) {
   ui.v.engTab ??= 'status';
 
   ui.panel({
-    id: 'engineering', title: 'Engineering', icon: '⚙', key: 'g', dock: true, live: 700, wide: true,
+    id: 'engineering', title: 'Engineering', icon: '⚙', key: 'g', dock: true, short: 'Ship', live: 700, wide: true,
     render: () => {
       const tab = ui.v.engTab;
       let h = tabs(tab, [['status', 'Status'], ['parts', 'Components'], ['shipyard', 'Refit planner'], ['log', 'Ship log']], 'eng-tab');

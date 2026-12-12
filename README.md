@@ -15,7 +15,7 @@ There are no weapons on the Asterion.
 ```
 npm install
 npm run dev          # play at http://localhost:5173
-npm test             # 44 tests: physics, the anomaly model, ASTRA, the full campaign
+npm test             # 50 tests: physics, the anomaly model, ASTRA, the full campaign, guided play and free play
 npm run server       # optional shared-universe server on :8787
 npm start            # build the client and serve it plus multiplayer on :8787
 ```
@@ -40,20 +40,44 @@ Requires Node 20+ and a browser with WebGL2. For VR you need a WebXR browser (Qu
 | **Multiplayer** | Optional. Everyone on a server shares one universe, sees each other's ships in the same system, chats, forms organisations, and publishes discoveries into a shared database. First discoverers get credit, and each hypothesis shows a network consensus (how many confirmed or refuted it). |
 | **ELIAS, free-form** | Optional. If the server has Anthropic credentials, a "Say anything" box sends your words to Claude with ELIAS' persona and the current game context. Without credentials, the built-in dialogue is used. |
 
+## Two ways to play
+
+**Campaign.** The story, guided one step at a time. There is always exactly one next thing to do, shown at the bottom of the screen; press **Space** (or click it) to do it: take a spectrum, jump to the next observatory, run the analysis, put forward an explanation. Every character talks to you in the dialogue box at the bottom. There are no windows, notices or pop-ups, and the checklist on the right shows where you are in the chapter. When the story ends, the game turns into free play.
+
+**Free play.** Everything unlocked from the start, with no objectives. The ★ Free play menu (or `H`) jumps you to any story system instantly, puts you in orbit of or on the surface of any world, refills the ship and skips time. The dock on the left opens every console: navigation, science, the shipyard, programs, installations, ELIAS and messages. Fuel, power and credits never run out unless you switch that off.
+
+The two modes keep separate saves, so you can try free play without losing your place in the story.
+
 ## Controls
+
+**Campaign**
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` `M` | Exterior · interior · surface · galaxy map |
-| `WASD`, `Shift`, `Space` | Walk, run, jump (on surfaces) |
-| Mouse | Click to look (pointer lock). Drag and wheel orbit and zoom the exterior and map cameras |
-| `E` | Use the console or object under the crosshair |
+| `Space` or `Enter` | Continue: show the next line, or do the next thing |
+| Drag · scroll | Look around · zoom |
+| `V` | Inside or outside the ship |
+| `WASD` | Walk (inside the ship) |
 | `T` | Talk to ELIAS |
-| `,` `.` `/` | Slower time · faster time · pause |
-| `N` `F` `G` `P` `J` `O` | Navigation, science, engineering, programs, comms, settings |
-| `F5` · `Esc` | Save · close panel or open the menu |
+| `1` `2` `3` | Pick an answer when you're asked something |
+| `Esc` | Menu |
 
-The game autosaves to `localStorage` every minute and when you leave. Settings → Game can export and import save files.
+**Free play**
+
+| Key | Action |
+|---|---|
+| Drag · scroll | Look around · zoom (every view; no pointer lock) |
+| `V`, or `1` `2` `3` `M` | Outside · inside · surface · galaxy map |
+| `WASD`, `Shift`, `Space` | Walk, run, jump (on surfaces) |
+| Click or `E` | Use the console or object in the middle of the screen |
+| `H` | Free play menu |
+| `N` `F` `G` `P` `J` `O` | Navigation, science, ship, programs, messages, settings |
+| `,` `.` `/` | Slower time · faster time · pause |
+| `F5` · `Esc` | Save · close the console or open the menu |
+
+In VR, press either grip button to continue the campaign. Point and pull the trigger to use things; the left stick walks and the right stick turns.
+
+The game autosaves to `localStorage` every minute and when you leave. Settings → Game can export and import save files. Settings → Audio can read everyone's lines aloud with the browser's built-in voices.
 
 ## Running a shared universe
 
@@ -84,15 +108,15 @@ src/ship          components, design validation, power/heat/structure/reliabilit
 src/science       instruments, timing, analyses, hypotheses
 src/programming   ASTRA lexer/parser/interpreter, runner, blocks
 src/elias         ELIAS state, memory and dialogue
-src/story         campaign chapters, contracts, pacing
+src/story         campaign chapters, the director that picks the next guided step, contracts, pacing
 src/game          Game (the simulation API everything else calls), state, travel, installations
 src/render        renderer, shaders, space/interior/surface/map views, ship and ELIAS models
-src/ui            HUD and panels
+src/ui            HUD, dialogue box, panels and the free play menu
 src/audio         procedural audio
 src/xr            WebXR controls
 src/net           multiplayer client, remote ELIAS
 server            HTTP + WebSocket server, ELIAS endpoint
-tests             vitest suites, including a full scripted campaign playthrough
+tests             vitest suites, including full campaign playthroughs (scripted, and with the one action button)
 docs/DESIGN.md    story bible, systems and the scientific liberties taken
 ```
 

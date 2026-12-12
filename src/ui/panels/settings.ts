@@ -2,7 +2,8 @@
 import type { UI } from '../ui';
 import { btn, esc, select, tabs } from '../dom';
 import type { Tier } from '../../render/gfx';
-import { SAVE_KEY, deserialize, hasSave, serialize } from '../../game/state';
+import { type SaveSlot, deserialize, hasSave, loadSave, saveKey, serialize } from '../../game/state';
+import { currentChapter, ACTS } from '../../story/campaign';
 import { fmtDate } from '../../core/units';
 
 export interface Settings {
@@ -55,7 +56,7 @@ export function registerSettings(ui: UI, settings: Settings) {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => { settings[k] = v; saveSettings(settings); applySettings(ui, settings); };
 
   ui.panel({
-    id: 'settings', title: 'Settings', icon: '⚙', key: 'o', dock: true,
+    id: 'settings', title: 'Settings', icon: '⚙', key: 'o', dock: true, short: 'Settings',
     render: () => {
       const tab = ui.v.setTab;
       let h = tabs(tab, [['graphics', 'Graphics'], ['audio', 'Audio'], ['controls', 'Controls'], ['game', 'Game'], ['multiplayer', 'Multiplayer'], ['vr', 'VR']], 'set-tab');
@@ -67,20 +68,28 @@ export function registerSettings(ui: UI, settings: Settings) {
       }
       if (tab === 'audio') {
         h += `<label>Master volume <input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-change="set-volume"></label>`;
-        h += chk('music', 'Music (only at moments that earn it)') + chk('voice', 'Speak ELIAS’ lines with the browser’s speech synthesiser');
+        h += chk('music', 'Music (only at moments that earn it)') + chk('voice', 'Read everyone’s lines aloud (uses the browser’s built-in voices)');
       }
       if (tab === 'controls') {
         h += `<label>Mouse sensitivity <input type="range" min="0.3" max="2.5" step="0.1" value="${settings.mouseSens}" data-change="set-sens"></label>${chk('invertY', 'Invert vertical look')}`;
-        h += `<table class="tbl small">${[
-          ['1 / 2 / 3 / M', 'Exterior · interior · surface · galaxy map'],
-          ['WASD, Shift, Space', 'Walk, run, jump (surface)'],
-          ['Mouse drag / wheel', 'Orbit and zoom the exterior and map cameras'],
-          ['E', 'Use the console or object under the crosshair'],
+        h += `<h4>Campaign</h4><table class="tbl small">${[
+          ['Space or Enter', 'Continue: next line, or do the next thing'],
+          ['Drag / scroll', 'Look around · zoom'],
+          ['V', 'Inside or outside the ship'],
+          ['WASD', 'Walk (inside the ship)'],
           ['T', 'Talk to ELIAS'],
-          [', and .', 'Slower / faster time · / pauses'],
-          ['N F G P J O', 'Navigation, science, engineering, programs, comms, settings'],
-          ['F5', 'Save'],
-          ['Esc', 'Close panel · menu'],
+          ['1 2 3', 'Pick an answer when you are asked something'],
+          ['Esc', 'Menu'],
+        ].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table>`;
+        h += `<h4>Free play</h4><table class="tbl small">${[
+          ['Drag / scroll', 'Look around · zoom'],
+          ['V, or 1 2 3, M', 'Outside · inside · surface · galaxy map'],
+          ['WASD, Shift, Space', 'Walk, run, jump (surface)'],
+          ['Click or E', 'Use the console or object in the middle of the screen'],
+          ['H', 'Free play menu: go anywhere, land, refill'],
+          ['N F G P J O', 'Navigation, science, ship, programs, comms, settings'],
+          [', . /', 'Slower · faster time · pause'],
+          ['F5 · Esc', 'Save · close panel or open the menu'],
         ].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table>`;
       }
       if (tab === 'game') {
@@ -101,7 +110,7 @@ export function registerSettings(ui: UI, settings: Settings) {
       }
       if (tab === 'vr') {
         const xr = ui.services.xr;
-        h += `<p class="small">In VR you stand inside the Asterion at real scale. Point and pull the trigger to use consoles, point at the floor to teleport, use the left stick to walk and the right stick to snap-turn. Consoles open on a panel held in front of you.</p>`;
+        h += `<p class="small">In VR you stand inside the Asterion at real scale. In the campaign, press either grip button to continue. Point and pull the trigger to use consoles, point at the floor to teleport, use the left stick to walk and the right stick to snap-turn. In free play, consoles open on a panel held in front of you.</p>`;
         h += xr?.supported ? btn('Enter VR', 'xr', '', 'primary') : '<p class="dim">No WebXR headset detected. Use a WebXR browser (Quest Browser, Chrome with a PC headset) over HTTPS.</p>';
       }
       return h;
@@ -130,9 +139,9 @@ export function registerSettings(ui: UI, settings: Settings) {
       if (!f) return;
       try {
         const text = await f.text();
-        deserialize(text);
-        localStorage.setItem(SAVE_KEY, text);
-        sessionStorage.setItem('eh-boot', 'continue');
+        const st = deserialize(text);
+        localStorage.setItem(saveKey(st.slot), text);
+        sessionStorage.setItem('eh-boot', `continue:${st.slot}`);
         location.reload();
       } catch (e) { ui.toast('Not a valid save: ' + (e as Error).message, 'bad'); }
     };
@@ -153,14 +162,19 @@ export function registerSettings(ui: UI, settings: Settings) {
   ui.action('menu', () => pauseMenu(ui));
   ui.action('menu-resume', () => { ui.menuOpen = false; g.paused = ui.v.wasPaused ?? false; ui.v.wasPaused = undefined; ui.hideModal(); });
   ui.action('title', () => { ui.save(false); sessionStorage.removeItem('eh-boot'); location.reload(); });
-  ui.action('menu-continue', () => { ui.menuOpen = false; ui.v.titleShown = false; g.paused = false; ui.hideModal(); ui.services.audio?.resume(); ui.services.audio?.cue('arrival'); });
-  ui.action('menu-new', () => {
+  ui.action('menu-continue', (a) => {
+    const slot = (a || g.s.slot) as SaveSlot;
+    if (slot !== g.s.slot) { ui.save(false); sessionStorage.setItem('eh-boot', `continue:${slot}`); location.reload(); return; }
+    ui.menuOpen = false; ui.v.titleShown = false; g.paused = false; ui.hideModal(); ui.services.audio?.resume(); ui.services.audio?.cue('arrival');
+  });
+  ui.action('menu-new', (a) => {
+    const slot: SaveSlot = a === 'free' ? 'free' : 'campaign';
     const name = (document.getElementById('new-name') as HTMLInputElement | null)?.value.trim() || 'Hollis';
-    if (hasSave() && !ui.v.confirmNew) { ui.v.confirmNew = true; titleScreen(ui, true); return; }
-    ui.save(false);
-    if (hasSave()) localStorage.setItem(SAVE_KEY + '-backup', localStorage.getItem(SAVE_KEY)!);
-    localStorage.removeItem(SAVE_KEY);
-    sessionStorage.setItem('eh-boot', 'new:' + name.slice(0, 32));
+    if (hasSave(slot) && ui.v.confirmNew !== slot) { ui.v.confirmNew = slot; ui.v.newName = name; titleScreen(ui); return; }
+    if (g.s.slot === slot && hasSave(slot)) ui.save(false);
+    if (hasSave(slot)) localStorage.setItem(saveKey(slot) + '-backup', localStorage.getItem(saveKey(slot))!);
+    localStorage.removeItem(saveKey(slot));
+    sessionStorage.setItem('eh-boot', `new:${slot}:${name.slice(0, 32)}`);
     location.reload();
   });
   ui.action('menu-settings', (a) => {
@@ -168,30 +182,40 @@ export function registerSettings(ui: UI, settings: Settings) {
     ui.hideModal();
     ui.menuOpen = false;
     ui.show('settings', { setTab: a || 'graphics' });
-    ui.onClose = () => (fromTitle ? titleScreen(ui, hasSave()) : pauseMenu(ui));
+    ui.onClose = () => (fromTitle ? titleScreen(ui) : pauseMenu(ui));
   });
 }
 
-/** The title screen, shown over the live scene at boot. `fresh` = no save yet loaded into the scene. */
-export function titleScreen(ui: UI, saveExists: boolean) {
+function describeSave(slot: SaveSlot): string {
+  const st = loadSave(slot);
+  if (!st) return '';
+  const where = st.mode === 'campaign' ? `Act ${ACTS[currentChapter(st.story)?.act ?? 1].split(' · ')[0]} · ${currentChapter(st.story)?.title ?? ''}` : st.slot === 'campaign' ? 'story complete' : 'free play';
+  return `${esc(st.playerName)} · ${esc(where)} · ${fmtDate(st.t, false)}`;
+}
+
+/** The title screen, shown over the live scene at boot. */
+export function titleScreen(ui: UI, _saveExists?: boolean) {
   ui.menuOpen = true;
   ui.v.titleShown = true;
   ui.game.paused = true;
-  const s = ui.game.s;
-  const cont = saveExists ? `<button data-act="menu-continue" class="primary block">Continue — ${esc(s.playerName)}, ${fmtDate(s.t, false)}</button>` : '';
+  const camp = hasSave('campaign'), free = hasSave('free');
+  const confirm = ui.v.confirmNew as SaveSlot | undefined;
   ui.modal(`
     <h1 class="title">EVENT HORIZON</h1>
     <p class="subtitle">THE LAST OBSERVATORY</p>
     <p class="tagline">Kepler Reach, 2479. The pulsars are keeping bad time.</p>
-    ${cont}
+    ${camp ? `<button data-act="menu-continue" data-arg="campaign" class="primary block">Continue campaign <span class="save-info">${describeSave('campaign')}</span></button>` : ''}
+    ${free ? `<button data-act="menu-continue" data-arg="free" class="block">Continue free play <span class="save-info">${describeSave('free')}</span></button>` : ''}
     <div class="newgame">
-      <input id="new-name" placeholder="Your name" maxlength="32" value="${saveExists ? '' : 'Hollis'}">
-      <button data-act="menu-new" class="${saveExists ? '' : 'primary'}">${ui.v.confirmNew ? 'Overwrite and start new' : 'New game'}</button>
+      <input id="new-name" placeholder="Your name" maxlength="32" value="${esc(ui.v.newName ?? (camp || free ? '' : 'Hollis'))}">
     </div>
-    ${ui.v.confirmNew ? '<p class="small warn">This replaces your current save (a backup copy is kept in this browser).</p>' : ''}
+    <div class="modes">
+      <button data-act="menu-new" data-arg="campaign" class="mode ${camp ? '' : 'primary'}"><b>${confirm === 'campaign' ? 'Overwrite and start' : '▶ New campaign'}</b><span>The story, step by step. Press Space to do the next thing. Free play opens when it ends.</span></button>
+      <button data-act="menu-new" data-arg="free" class="mode"><b>${confirm === 'free' ? 'Overwrite and start' : '★ Free play'}</b><span>Everything unlocked. Go anywhere, land anywhere, try every tool.</span></button>
+    </div>
+    ${confirm ? '<p class="small warn">That replaces your saved game in that mode (a backup copy is kept in this browser). Click again to confirm.</p>' : ''}
     <div class="row center">
-      <button data-act="menu-settings" data-arg="graphics">Settings</button>
-      <button data-act="menu-settings" data-arg="multiplayer">Multiplayer</button>
+      <button data-act="menu-settings" data-arg="controls">Settings</button>
       ${ui.services.xr?.supported ? '<button data-act="xr">Enter VR</button>' : ''}
     </div>
     <p class="small dim">A scientist, not a soldier. There are no weapons on the Asterion.</p>`, 'menu title-screen');
