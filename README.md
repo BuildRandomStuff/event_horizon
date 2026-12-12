@@ -2,7 +2,7 @@
 
 A hard-science space exploration and engineering game that runs in the browser, on desktop and in WebXR headsets.
 
-**▶ Play in your browser: https://buildrandomstuff.github.io/event_horizen/**
+**▶ Play in your browser: https://buildrandomstuff.github.io/event_horizon/**
 
 Every push to `main` rebuilds the site with `.github/workflows/pages.yml`. The link only works once the repository is set up for it, which you do once: Settings → Pages → Build and deployment → Source: **GitHub Actions**. The hosted copy is the full single-player game, VR included. Multiplayer and free-form conversation with ELIAS need the server below.
 
