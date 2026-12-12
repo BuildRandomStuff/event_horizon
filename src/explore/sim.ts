@@ -114,7 +114,7 @@ export const GUIDE: GuideStep[] = [
   { id: 'board', text: 'Walk back to the Wren (✈ marker) and press E to climb in', done: (x) => x.flag('boarded') },
   { id: 'space', text: 'Throttle up with W, pull the nose up with the mouse and climb into space', done: (x) => x.flag('space') },
   { id: 'dock', text: 'Fly to the Asterion (⬡ marker) and press E to dock', done: (x) => x.flag('docked') },
-  { id: 'cell', text: 'Make a jump cell: 20 helium-3 (airless moons) + 10 deuterium (frozen worlds). Tab → Refine', done: (x) => (x.s.inv.jumpcell ?? 0) >= 1 || x.s.stats.jumps > 0 },
+  { id: 'cell', text: 'Make a jump cell: Tab → Refine → Jump cell (free in free play)', done: (x) => (x.s.inv.jumpcell ?? 0) >= 1 || x.s.stats.jumps > 0 },
   { id: 'jump', text: 'Press M for the galaxy map, pick a star in range and jump', done: (x) => x.s.stats.jumps > 0 },
 ];
 
@@ -123,6 +123,8 @@ const tmpV = new THREE.Vector3();
 
 export class Explorer {
   game: Game;
+  /** Free play: refining and upgrades cost no materials (credits still apply). */
+  freeMaterials = true;
   s: ExploreState;
   layout!: SpaceLayout;
   system!: StarSystem;
@@ -782,11 +784,13 @@ export class Explorer {
     if (!r) return { ok: false, reason: 'Unknown recipe' };
     let n = 0;
     for (let i = 0; i < times; i++) {
-      if (!this.take(r.in)) break;
-      for (const [res, k] of Object.entries(r.out) as [ResId, number][]) this.give(res, k);
+      const outs = Object.entries(r.out) as [ResId, number][];
+      if (this.freeMaterials && outs.some(([res, k]) => this.cap(res) - this.has(res) < k)) break;
+      if (!this.freeMaterials && !this.take(r.in)) break;
+      for (const [res, k] of outs) this.give(res, k);
       n++;
     }
-    if (!n) return { ok: false, reason: `Need ${this.missing(r.in)}` };
+    if (!n) return { ok: false, reason: this.freeMaterials ? 'No room in the pack' : `Need ${this.missing(r.in)}` };
     this.emit({ type: 'sfx', name: 'craft' });
     return { ok: true };
   }
@@ -798,7 +802,7 @@ export class Explorer {
     if (id === 'range' && !(this.s.mode === 'docked' && this.s.docked === 'asterion')) return { ok: false, reason: 'Only at the Asterion’s fabricator: dock first' };
     const c = u.levels[l];
     if (this.s.credits < c.credits) return { ok: false, reason: `Need ${(c.credits - this.s.credits).toLocaleString('en')} more credits` };
-    const miss = this.missing(c.cost);
+    const miss = this.freeMaterials ? '' : this.missing(c.cost);
     if (miss) return { ok: false, reason: `Need ${miss}` };
     return { ok: true };
   }
@@ -807,7 +811,7 @@ export class Explorer {
     const ok = this.canUpgrade(id);
     if (!ok.ok) return ok;
     const c = UPGRADE[id].levels[this.lvl(id)];
-    this.take(c.cost);
+    if (!this.freeMaterials) this.take(c.cost);
     this.s.credits -= c.credits;
     this.s.upgrades[id] = this.lvl(id) + 1;
     if (id === 'hull') this.s.wren.hull = Math.min(this.shipMaxHull, this.s.wren.hull + 50);
@@ -1387,13 +1391,13 @@ export class Explorer {
     if (targetId === s.systemId) return { ok: false, reason: 'You are already here' };
     const d = dist(t.pos, this.here?.pos ?? this.system.pos);
     if (d > this.jumpRange + 1e-6) return { ok: false, reason: `${d.toFixed(1)} ly is beyond the Asterion’s ${this.jumpRange} ly range` };
-    if (this.has('jumpcell') < 1) return { ok: false, reason: 'You need a jump cell (20 helium-3 + 10 deuterium, Tab → Refine)' };
+    if (this.has('jumpcell') < 1) return { ok: false, reason: this.freeMaterials ? 'You need a jump cell (free: Tab → Refine)' : 'You need a jump cell (20 helium-3 + 10 deuterium, Tab → Refine)' };
     return { ok: true };
   }
 
   jump(targetId: string): { ok: boolean; reason?: string } {
     const ok = this.canJump(targetId);
-    if (!ok.ok) { if (this.has('jumpcell') < 1) this.say('noCell', {}, 30); return ok; }
+    if (!ok.ok) { if (this.has('jumpcell') < 1) this.say(this.freeMaterials ? 'noCellFree' : 'noCell', {}, 30); return ok; }
     this.s.inv.jumpcell = this.has('jumpcell') - 1;
     this.warp = { t: 0, dur: 5, to: targetId };
     this.cruise = false;

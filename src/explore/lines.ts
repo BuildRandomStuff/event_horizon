@@ -40,6 +40,7 @@ export const ELIAS: Record<string, string[]> = {
   hostile: ['We can’t land there: {why}'],
   jump: ['Drive’s charged. Here we go.'],
   arrive: ['{system}. New stars. I’ve parked us above {world}.'],
+  noCellFree: ['We need a jump cell. Open the pack with Tab, go to Refine and make one. The refiner runs on nothing out here.'],
   noCell: ['We need a jump cell. Twenty helium-3 and ten deuterium. Airless moons hold helium-3; deuterium is in the ice of frozen worlds.'],
   guideDone: ['That’s the whole field guide. Anything else is up to you, {name}. I’ll keep the coffee warm.'],
   died: ['You blacked out. I brought you back to the Wren; some of what you were carrying didn’t make it.'],

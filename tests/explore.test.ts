@@ -222,6 +222,22 @@ describe('the Wren and the Asterion', () => {
     expect(x.lvl('o2')).toBe(1);
     expect(x.upgrade('range').ok).toBe(false); // only at the Asterion
   });
+
+  it('needs no materials for refining or upgrades in free play', () => {
+    const { x } = freshExplorer();
+    for (const k of Object.keys(x.s.inv)) delete x.s.inv[k as keyof typeof x.s.inv];
+    expect(x.refine('jumpcell').ok).toBe(true);
+    expect(x.s.inv.jumpcell).toBe(1);
+    expect(x.has('helium3')).toBe(0);
+    x.s.credits = 1e6;
+    expect(x.upgrade('o2').ok).toBe(true);
+    expect(x.lvl('o2')).toBe(1);
+    x.s.inv.jumpcell = x.cap('jumpcell');
+    expect(x.refine('jumpcell').ok).toBe(false); // the pack is full
+    x.freeMaterials = false;
+    x.s.inv.jumpcell = 0;
+    expect(x.refine('jumpcell').ok).toBe(false);
+  });
 });
 
 describe('saving', () => {

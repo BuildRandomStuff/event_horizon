@@ -445,6 +445,7 @@ export class ExploreHud {
   }
 
   private cost(c: Partial<Record<ResId, number>>): string {
+    if (this.x.freeMaterials) return `<span class="ok">No materials needed</span>`;
     return (Object.entries(c) as [ResId, number][]).map(([r, n]) => `<span class="${this.x.has(r) >= n ? 'ok' : 'short'}">${n} ${esc(RES[r].name)} <small>(${this.x.has(r)})</small></span>`).join(' + ');
   }
 
@@ -452,9 +453,10 @@ export class ExploreHud {
     const x = this.x;
     let h = '<p class="small dim">The suit carries a small refiner. Turn what you mine into what you need.</p>';
     for (const r of RECIPES) {
-      const max = Math.min(...(Object.entries(r.in) as [ResId, number][]).map(([k, n]) => Math.floor(x.has(k) / n)));
+      const room = Math.min(...(Object.entries(r.out) as [ResId, number][]).map(([k, n]) => Math.floor((x.cap(k) - x.has(k)) / n)));
+      const max = x.freeMaterials ? Math.max(0, Math.min(room, 50)) : Math.min(...(Object.entries(r.in) as [ResId, number][]).map(([k, n]) => Math.floor(x.has(k) / n)));
       const out = (Object.entries(r.out) as [ResId, number][]).map(([k, n]) => `${n} ${esc(RES[k].name)}`).join(' + ');
-      h += `<div class="exrow"><div class="exrow-main"><b>${esc(r.name)}</b><div class="small">${this.cost(r.in)} → ${out}</div><div class="small dim">${esc(r.note)}</div></div><div class="exrow-act"><button data-x="refine" data-arg="${r.id}:1" ${max < 1 ? 'disabled' : ''}>×1</button><button data-x="refine" data-arg="${r.id}:5" ${max < 5 ? 'disabled' : ''}>×5</button><button data-x="refine" data-arg="${r.id}:${Math.max(1, max)}" ${max < 1 ? 'disabled' : ''}>All (${max})</button></div></div>`;
+      h += `<div class="exrow"><div class="exrow-main"><b>${esc(r.name)}</b><div class="small">${x.freeMaterials ? `<span class="ok">Free</span>` : this.cost(r.in)} → ${out}</div><div class="small dim">${esc(r.note)}</div></div><div class="exrow-act"><button data-x="refine" data-arg="${r.id}:1" ${max < 1 ? 'disabled' : ''}>×1</button><button data-x="refine" data-arg="${r.id}:5" ${max < 5 ? 'disabled' : ''}>×5</button><button data-x="refine" data-arg="${r.id}:${Math.max(1, max)}" ${max < 1 ? 'disabled' : ''}>All (${max})</button></div></div>`;
     }
     return h;
   }
@@ -469,7 +471,7 @@ export class ExploreHud {
       const pips = u.levels.map((_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
       const next = u.levels[l];
       const can = x.canUpgrade(u.id);
-      h += `<div class="exrow"><div class="exrow-main"><b>${esc(u.name)}</b> <span class="pips">${pips}</span><div class="small dim">${esc(u.effect)}</div>${next ? `<div class="small">${this.cost(next.cost)} + <span class="${x.s.credits >= next.credits ? 'ok' : 'short'}">${next.credits.toLocaleString('en')} ◈</span></div>` : '<div class="small good">Fully upgraded</div>'}</div><div class="exrow-act">${next ? `<button data-x="upgrade" data-arg="${u.id}" class="${can.ok ? 'primary' : ''}" ${can.ok ? '' : `disabled title="${esc(can.reason ?? '')}"`}>Install</button>` : ''}</div></div>`;
+      h += `<div class="exrow"><div class="exrow-main"><b>${esc(u.name)}</b> <span class="pips">${pips}</span><div class="small dim">${esc(u.effect)}</div>${next ? `<div class="small">${x.freeMaterials ? '' : `${this.cost(next.cost)} + `}<span class="${x.s.credits >= next.credits ? 'ok' : 'short'}">${next.credits.toLocaleString('en')} ◈</span></div>` : '<div class="small good">Fully upgraded</div>'}</div><div class="exrow-act">${next ? `<button data-x="upgrade" data-arg="${u.id}" class="${can.ok ? 'primary' : ''}" ${can.ok ? '' : `disabled title="${esc(can.reason ?? '')}"`}>Install</button>` : ''}</div></div>`;
     }
     h += `<p class="small dim">Jump range: ${x.jumpRange} light-years.</p>`;
     return h;
@@ -504,7 +506,7 @@ export class ExploreHud {
     let h = '<h4>Field guide</h4><ol class="exguide">';
     GUIDE.forEach((g, i) => { h += `<li class="${i < s.guide ? 'done' : i === s.guide ? 'now' : ''}">${i < s.guide ? '✓ ' : ''}${esc(g.text)}</li>`; });
     h += '</ol><p class="small dim">Every finished step pays 250 ◈.</p>';
-    h += `<h4>Survival</h4><ul class="small"><li>Life support drains everywhere you cannot breathe. Mine oxygen-bearing plants and press <kbd>R</kbd>.</li><li>Hazard protection drains in cold, heat, radiation and corrosive air. Lithium (white salt crusts) recharges it. Shelters refill everything.</li><li>The Wren refills your suit while you sit in it. Climb in to get warm.</li><li>Rare and valuable finds sell well at stations. Jump cells take helium-3 (airless moons, gas giants) and deuterium (frozen worlds, ice asteroids).</li></ul>`;
+    h += `<h4>Survival</h4><ul class="small"><li>Life support drains everywhere you cannot breathe. Mine oxygen-bearing plants and press <kbd>R</kbd>.</li><li>Hazard protection drains in cold, heat, radiation and corrosive air. Lithium (white salt crusts) recharges it. Shelters refill everything.</li><li>The Wren refills your suit while you sit in it. Climb in to get warm.</li><li>Rare and valuable finds sell well at stations. ${this.x.freeMaterials ? 'In free play the refiner and upgrades need no materials: make jump cells from nothing in Tab → Refine.' : 'Jump cells take helium-3 (airless moons, gas giants) and deuterium (frozen worlds, ice asteroids).'}</li></ul>`;
     h += '<h4>Controls</h4><table class="tbl small">' + [
       ['WASD · Shift · Space', 'Walk · run · jump (hold in the air for the jetpack)'],
       ['Left mouse (hold)', 'Mine with the Prospector · stun an animal'],
