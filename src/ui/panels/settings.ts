@@ -25,8 +25,11 @@ export function loadSettings(defaultTier: Tier): Settings {
   try { return { ...base, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') }; } catch { return base; }
 }
 
+/** True when built for a static host such as GitHub Pages, where no game server runs beside the page. */
+export const STATIC_HOST = !!import.meta.env.VITE_STATIC;
+
 function defaultNetUrl(): string {
-  if (typeof location === 'undefined') return 'ws://localhost:8787';
+  if (typeof location === 'undefined' || STATIC_HOST) return 'ws://localhost:8787';
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   // In production the game server hosts the page and the WebSocket on one port; the dev server does not.
   if (!import.meta.env.DEV && location.host) return `${proto}://${location.host}`;
@@ -89,6 +92,7 @@ export function registerSettings(ui: UI, settings: Settings) {
         const net = ui.services.net;
         if (!net) h += '<p class="dim">Multiplayer is unavailable.</p>';
         else {
+          if (STATIC_HOST) h += `<p class="small warn">This copy of the game is served as static files, with no multiplayer server. Someone has to run one (<code>npm run server</code> from the repository) and give you its address. From this HTTPS page, browsers only allow <code>wss://</code> addresses or <code>ws://localhost</code>.</p>`;
           h += `<p class="small">Run <code>npm run server</code> for a shared universe. Everyone on a server sees each other’s ships in the same systems, can share discoveries and hypotheses into a common database, join organisations and chat.</p>`;
           h += `<label>Server <input id="net-url" value="${esc(settings.netUrl)}"></label><label>Display name <input id="net-name" value="${esc(settings.netName || g.s.playerName)}"></label>`;
           h += `<p>Status: <b>${esc(net.status)}</b></p>`;

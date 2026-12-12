@@ -2,6 +2,10 @@
 
 A hard-science space exploration and engineering game that runs in the browser, on desktop and in WebXR headsets.
 
+**▶ Play in your browser: https://buildrandomstuff.github.io/event_horizen/**
+
+Every push to `main` rebuilds the site with `.github/workflows/pages.yml`. The link only works once the repository is set up for it, which you do once: Settings → Pages → Build and deployment → Source: **GitHub Actions**. The hosted copy is the full single-player game, VR included. Multiplayer and free-form conversation with ELIAS need the server below.
+
 It is the year 2479. You are an independent scientist aboard the research vessel *Asterion*, with ELIAS, a robot science officer. Pulsars across the Kepler Reach have started keeping bad time. The Survey Authority calls the events glitches. ELIAS isn't sure they are.
 
 You find out what is happening by doing science: observe, analyse, propose hypotheses (which can be wrong) and test them against data. The answer is out there, a few hundred light-years away, and it is on a clock.

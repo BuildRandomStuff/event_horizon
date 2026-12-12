@@ -12,7 +12,7 @@ import { registerEngineering } from './ui/panels/engineering';
 import { registerPrograms } from './ui/panels/programs';
 import { registerCrew } from './ui/panels/crew';
 import { registerStation } from './ui/panels/station';
-import { registerSettings, loadSettings, applySettings, titleScreen } from './ui/panels/settings';
+import { registerSettings, loadSettings, applySettings, titleScreen, STATIC_HOST } from './ui/panels/settings';
 import { Audio } from './audio/audio';
 import { XR } from './xr/xr';
 import { NetClient } from './net/client';
@@ -41,7 +41,8 @@ const xr = new XR(r, ui);
 ui.services.xr = xr;
 const eliasRemote = new EliasRemote(game);
 ui.services.elias = eliasRemote;
-void eliasRemote.probe();
+// On a static host there's no server beside the page to ask.
+if (!STATIC_HOST) void eliasRemote.probe();
 net.onConnect = (url) => void eliasRemote.probe(url);
 
 registerNav(ui);
