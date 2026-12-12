@@ -56,7 +56,7 @@ describe('guided campaign', () => {
     expect(g.s.elias.finalMessage).toBeTruthy();
     const first = g.s.elias.finalMessage!.split('\n').find((l) => l.trim())!.trim().slice(0, 20);
     expect(g.speech.some((s) => s.who === 'ELIAS (recording)' && s.text.startsWith(first.split(' ')[0]))).toBe(true);
-  });
+  }, 120_000); // plays the whole story; slow CI machines need more than the default 5 s
 
   it('turns into free play at the end', () => {
     expect(g.s.mode).toBe('freeplay');
