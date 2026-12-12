@@ -71,13 +71,14 @@ export class Game {
   private seqTimer = 0;
   private rand: () => number;
 
-  constructor(state?: GameState) {
+  /** `fresh` marks a state from newGameState() that still needs new-game setup (it defaults to true when no state is given). */
+  constructor(state?: GameState, fresh = !state) {
     this.s = state ?? newGameState();
     this.galaxy = new Galaxy(this.s.seed);
     const r = new RNG(hash('sim', this.s.seed, Math.floor(this.s.t)));
     this.rand = () => r.next();
     this.runner = new ScriptRunner(this.astraHost(), (id) => this.device(id));
-    if (!state) this.initNew();
+    if (fresh) this.initNew();
     else for (const p of this.s.programs) if (p.autorun) this.runner.start(p, this.s.t);
   }
 

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { DAY, HOUR } from '../src/core/units';
 import { ANCHOR_BY_ID } from '../src/astro/anchors';
 import { Game } from '../src/game/game';
-import { deserialize, serialize } from '../src/game/state';
+import { deserialize, newGameState, serialize } from '../src/game/state';
 import type { InstrumentType } from '../src/ship/components';
 import type { TargetRef } from '../src/science/instruments';
 import { dist } from '../src/core/vec';
@@ -288,5 +288,21 @@ describe('ship operations', () => {
     g.askEliasRepair(part.uid);
     advance(g, 12 * HOUR);
     expect(g.s.ship.parts[part.uid].health).toBe(1);
+  });
+});
+
+describe('named new game', () => {
+  it('runs new-game setup for a fresh named state (intro message, docked start)', () => {
+    const g = new Game(newGameState('Vega'), true);
+    expect(g.s.playerName).toBe('Vega');
+    expect(g.s.messages.length).toBeGreaterThan(0);
+    expect(g.s.loc.mode).toBe('docked');
+    expect(g.s.loc.bodyId).toBeTruthy();
+  });
+  it('does not re-run setup for a loaded save', () => {
+    const g = new Game();
+    const n = g.s.messages.length;
+    const g2 = new Game(deserialize(serialize(g.s)));
+    expect(g2.s.messages.length).toBe(n);
   });
 });
